@@ -60,7 +60,7 @@ app.use(helmet());
 // CORS Configuration
 const corsOrigin = NODE_ENV === 'production' 
   ? env.FRONTEND_URL 
-  : ['http://localhost:3000', 'http://asukaone.netlify.app', 'http://localhost:3000', 'http://127.0.0.1:5173'];
+  : ['http://localhost:3000', 'https://asukaone.netlify.app', 'http://localhost:3000', 'http://127.0.0.1:5173'];
 
 app.use(cors({
   origin: corsOrigin,
