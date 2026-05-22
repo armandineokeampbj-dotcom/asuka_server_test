@@ -3,7 +3,6 @@
   "version": "1.0.0",
   "description": "Asuka backend server with MongoDB and Express",
   "main": "dist/index.js",
-  "type": "module",
   "scripts": {
   "dev": "cross-env NODE_OPTIONS=--dns-result-order=ipv4first tsx watch src/index.ts",
     "build": "tsc",
