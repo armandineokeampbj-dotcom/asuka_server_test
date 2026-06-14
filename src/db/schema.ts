@@ -87,8 +87,44 @@ export const userSchema = new mongoose.Schema<UserDoc>({
   avatarUrl: { type: String, default: null },
   cvUrl: { type: String, default: null },
   bio: { type: String, default: '' },
+  industries: { type: [String], default: [] },
+  causes: { type: [String], default: [] },
+  social_links: {
+    linkedin: { type: String, default: null },
+    github: { type: String, default: null },
+    behance: { type: String, default: null },
+    website: { type: String, default: null },
+  },
+  video_intro_url: { type: String, default: null },
+  visibility: { type: String, enum: ['public', 'recruiters', 'private'], default: 'public' },
   profileCompletion: { type: Number, default: 0, min: 0, max: 100 },
   
+  // AI Coach Personalization
+  aiSummary: { type: String, default: '' }, // Résumé IA du profil pour personnalisation (max 25 mots)
+  aiSummaryUpdatedAt: { type: Date, default: null },
+  
+  // Personal Information (Enhanced)
+  preferred_name: { type: String, default: null },
+  gender: { type: String, enum: ['male', 'female', null], default: null },
+  date_of_birth: { type: Date, default: null },
+  nationality: { type: String, default: null },
+  residence_country: { type: String, default: null },
+  city: { type: String, default: null },
+  languages_spoken: { type: [String], default: [] },
+  preferred_language: { type: String, default: null },
+  willing_to_relocate: { type: Boolean, default: false },
+  remote_available: { type: Boolean, default: true },
+  dream_career: { type: String, default: null },
+  future_vision: { type: String, default: null },
+  personality_insights: { type: mongoose.Schema.Types.Mixed, default: null },
+  readiness: { type: mongoose.Schema.Types.Mixed, default: null },
+  cvStoragePath: { type: String, default: null },
+  cvGeneratedAt: { type: Date, default: null },
+  cvDailyCount: { type: Number, default: 0 },
+  cvDailyResetDate: { type: String, default: null },
+  lastProfileImportAt: { type: Date, default: null },
+  lastAiInsightsAt: { type: Date, default: null },
+
   // Security & Tracking
   lastLoginAt: { type: Date, default: null },
   lastActivityAt: { type: Date, default: null },
@@ -188,6 +224,7 @@ export const educationSchema = new mongoose.Schema({
   endDate: { type: Date, default: null },
   currentlyStudying: { type: Boolean, default: false },
   description: { type: String, default: '' },
+  country: { type: String, default: null },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
 });
@@ -217,6 +254,9 @@ export const experienceSchema = new mongoose.Schema({
   currentlyWorking: { type: Boolean, default: false },
   description: { type: String, default: '' },
   location: { type: String, default: '' },
+  kind: { type: String, default: 'job' },
+  impact: { type: String, default: '' },
+  teamSize: { type: Number, default: null },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
 });
@@ -227,6 +267,7 @@ export const skillSchema = new mongoose.Schema({
   userId: { type: String, required: true, index: true },
   name: { type: String, required: true },
   category: { type: String, default: 'other' },
+  level: { type: Number, default: 2 },
   endorsements: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
@@ -241,6 +282,7 @@ export const portfolioSchema = new mongoose.Schema({
   url: { type: String, default: '' },
   imageUrl: { type: String, default: '' },
   tags: { type: [String], default: [] },
+  kind: { type: String, default: 'project' },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
 });

@@ -3,17 +3,22 @@ import { Router, Request, Response } from "express";
 import multer from "multer";
 import crypto from "crypto";
 import { authenticate, AuthRequest } from "../middleware/auth";
-import { getCollections } from "../db";
+import { getCollections, connectDB } from "../db";
 
 const router = Router();
 
 // Configure multer for memory storage (will save to MongoDB)
 const storage = multer.memoryStorage();
-const upload = multer({ 
+const upload = multer({
   storage,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB max
   fileFilter: (req: any, file: any, cb: any) => {
-    const allowed = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+    const allowed = [
+      "image/jpeg", "image/png", "image/webp", "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/msword",
+      "text/plain",
+    ];
     if (allowed.includes(file.mimetype)) {
       cb(null, true);
     } else {
@@ -101,8 +106,14 @@ router.get("/download/:fileId", async (req: AuthRequest, res: Response) => {
     });
 
     downloadStream.on("file", (file) => {
+      const isPdf = file.contentType === 'application/pdf';
       res.setHeader("Content-Type", file.contentType || "application/octet-stream");
-      res.setHeader("Content-Disposition", `inline; filename="${file.metadata?.originalName || "file"}"`);
+      res.setHeader(
+        "Content-Disposition",
+        isPdf
+          ? `attachment; filename="CV.pdf"`
+          : `inline; filename="${file.metadata?.originalName || "file"}"`
+      );
     });
 
     downloadStream.pipe(res);
@@ -175,3 +186,41 @@ router.get("/list", authenticate, async (req: AuthRequest, res: Response) => {
 });
 
 export const storageRoutes = router;
+
+// ─── Shared helper ────────────────────────────────────────────────────────────
+async function ensureBucket(): Promise<mongoose.mongo.GridFSBucket> {
+  if (!bucket) {
+    await connectDB();
+    const db = mongoose.connection.db!;
+    bucket = new mongoose.mongo.GridFSBucket(db, { bucketName: "files" });
+  }
+  return bucket;
+}
+
+export async function getFileBuffer(
+  fileId: string
+): Promise<{ buffer: Buffer; contentType: string; originalName: string }> {
+  if (!mongoose.Types.ObjectId.isValid(fileId)) {
+    throw new Error("Invalid file ID");
+  }
+  const b = await ensureBucket();
+  const oid = new mongoose.Types.ObjectId(fileId);
+
+  const files = await b.find({ _id: oid }).toArray();
+  if (files.length === 0) throw new Error("File not found");
+  const meta = files[0];
+
+  const buffer = await new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const stream = b.openDownloadStream(oid);
+    stream.on("data", (c: Buffer) => chunks.push(c));
+    stream.on("end", () => resolve(Buffer.concat(chunks)));
+    stream.on("error", reject);
+  });
+
+  return {
+    buffer,
+    contentType: meta.contentType || "application/octet-stream",
+    originalName: (meta.metadata as any)?.originalName || "file",
+  };
+}

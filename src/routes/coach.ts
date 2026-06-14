@@ -2,14 +2,87 @@ import { Router, Response } from 'express';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { generateCoachResponse, streamCoachResponse } from '../services/genai-service';
 import { checkUserQuota, incrementUserQuota, getUserQuotaStatus } from '../services/quota-service';
+import { getCollections } from '../db';
 
 const router = Router();
 
+function midnight(): Date {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function buildProfileContext(user: any, education: any[], experiences: any[], skills: any[], certifications: any[], lang: string): string {
+  const name = user.preferred_name || user.full_name || [user.firstName, user.lastName].filter(Boolean).join(' ') || 'N/A';
+  const location = [user.city, user.residence_country || user.country].filter(Boolean).join(', ') || 'Non renseignée';
+  const level = Math.floor((user.xp ?? 0) / 500) + 1;
+
+  const eduLines = education.length === 0
+    ? 'Aucune formation renseignée.'
+    : education.map((e: any) =>
+        `- ${[e.degree, e.field].filter(Boolean).join(' ')} — ${e.school || e.institution || ''} (${e.country || ''}) : ${e.startDate ? new Date(e.startDate).getFullYear() : '?'} → ${e.currentlyStudying ? 'en cours' : (e.endDate ? new Date(e.endDate).getFullYear() : '?')}`
+      ).join('\n');
+
+  const expLines = experiences.length === 0
+    ? 'Aucune expérience renseignée.'
+    : experiences.map((e: any) =>
+        `- ${e.role} @ ${e.organization || e.company || 'N/A'} (${e.kind || e.type || 'job'}) : ${e.startDate ? new Date(e.startDate).getFullYear() : '?'} → ${(e.isCurrent || e.is_current) ? 'présent' : (e.endDate || e.end_date ? new Date(e.endDate || e.end_date).getFullYear() : '?')}${e.description ? '\n  ' + e.description : ''}`
+      ).join('\n');
+
+  const skillsByCategory = skills.reduce((acc: Record<string, string[]>, s: any) => {
+    const cat = s.category || 'Général';
+    (acc[cat] = acc[cat] || []).push(s.name);
+    return acc;
+  }, {});
+  const skillLines = skills.length === 0
+    ? 'Aucune compétence renseignée.'
+    : Object.entries(skillsByCategory).map(([cat, names]) => `${cat}: ${(names as string[]).join(', ')}`).join(' | ');
+
+  const certLines = certifications.length === 0
+    ? 'Aucune.'
+    : certifications.map((c: any) =>
+        `- ${c.title || c.name} (${c.issuer || ''}, ${c.issueDate || c.issue_date ? new Date(c.issueDate || c.issue_date).getFullYear() : '?'})`
+      ).join('\n');
+
+  return `=== PROFIL DE L'UTILISATEUR ===
+Nom : ${name}
+Pays/Ville : ${location}
+Bio : ${user.bio || 'Non renseignée'}
+Carrière visée : ${user.dream_career || 'Non renseignée'}
+Industries d'intérêt : ${(user.industries || []).join(', ') || 'Non renseignées'}
+Causes soutenues : ${(user.causes || []).join(', ') || 'Non renseignées'}
+Langues parlées : ${(user.languages_spoken || []).join(', ') || 'Non renseignées'}
+Niveau XP : ${user.xp ?? 0} XP (Niveau ${level})
+
+=== FORMATIONS ===
+${eduLines}
+
+=== EXPÉRIENCES ===
+${expLines}
+
+=== COMPÉTENCES ===
+${skillLines}
+
+=== CERTIFICATIONS ===
+${certLines}`.trim();
+}
+
+function buildOppContext(opportunities: any[], lang: string): string {
+  if (opportunities.length === 0) {
+    return '=== OPPORTUNITÉS DISPONIBLES ===\nAucune opportunité disponible actuellement.';
+  }
+  const lines = opportunities.map((o: any) => {
+    const title = (lang === 'fr' ? o.title_fr : o.title_en) || o.title || '';
+    const org = o.org_name || o.organization || '';
+    const deadline = o.deadline ? ' (deadline: ' + new Date(o.deadline).toLocaleDateString('fr-FR') + ')' : '';
+    return `- [${(o.type || 'OPPORTUNITÉ').toUpperCase()}] ${title} — ${org}${o.location ? ', ' + o.location : ''}${deadline}`;
+  }).join('\n');
+  return `=== OPPORTUNITÉS DISPONIBLES SUR LA PLATEFORME ===\n${lines}`;
+}
+
 /**
  * POST /coach
- * Generate a single coach response (non-streaming)
- * Requires authentication
- * Rate limited to 15 messages per day per user
  */
 router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
   try {
@@ -18,45 +91,33 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
       lang?: string;
     };
 
-    // Validate input
     if (!messages || messages.length === 0) {
-      return res.status(400).json({
-        error: 'Messages array is required and cannot be empty',
-      });
+      return res.status(400).json({ error: 'Messages array is required and cannot be empty' });
     }
 
-    // Get user email from JWT
     const userEmail = req.user?.email;
     if (!userEmail) {
-      return res.status(401).json({
-        error: 'User email not found in token',
-      });
+      return res.status(401).json({ error: 'User email not found in token' });
     }
 
-    // Check quota before processing
     const quotaCheck = await checkUserQuota(userEmail);
 
     if (!quotaCheck.allowed) {
-      console.warn('⚠️ User quota exceeded', {
-        email: userEmail,
-        limit: quotaCheck.limit,
-      });
-
+      console.warn('⚠️ User quota exceeded', { email: userEmail, limit: quotaCheck.limit });
       return res.status(403).json({
-        error: 'Limite quotidienne atteinte. ASUKA COACH sera de retour à minuit !',
+        error: lang === 'fr'
+          ? `Limite quotidienne atteinte (${quotaCheck.limit} messages/jour). ASUKA COACH sera disponible à partir de minuit.`
+          : `Daily limit reached (${quotaCheck.limit} messages/day). ASUKA COACH will be available again at midnight.`,
         quota: quotaCheck,
+        resetAt: midnight().toISOString(),
       });
     }
 
-    // Extract the last user message
     const lastUserMessage = messages[messages.length - 1]?.content;
     if (!lastUserMessage) {
-      return res.status(400).json({
-        error: 'Last message must be from user with content',
-      });
+      return res.status(400).json({ error: 'Last message must be from user with content' });
     }
 
-    // Convert messages format from { role, content } to { role: 'user' | 'model', content }
     const conversationHistory = messages
       .slice(0, -1)
       .map((msg) => ({
@@ -64,42 +125,48 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
         content: msg.content,
       }));
 
-    // Generate coach response
-    const coachResponse = await generateCoachResponse(lastUserMessage, conversationHistory, lang);
+    const collections = await getCollections();
+    const user = await collections.users.findOne({ _id: req.user?.id });
 
-    // Increment quota after successful response
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const [education, experiences, skills, certifications, opportunities] = await Promise.all([
+      collections.education.find({ userId: req.user?.id }).sort({ startDate: -1 }).limit(10).lean(),
+      collections.experiences.find({ userId: req.user?.id }).sort({ startDate: -1 }).limit(10).lean(),
+      collections.skills.find({ userId: req.user?.id }).lean(),
+      collections.certifications.find({ userId: req.user?.id }).lean(),
+      collections.opportunities.find({})
+        .select({ title_fr: 1, title_en: 1, title: 1, type: 1, org_name: 1, organization: 1, location: 1, deadline: 1, tags: 1 })
+        .limit(20).lean(),
+    ]);
+
+    const profileContext = buildProfileContext(user as any, education, experiences, skills, certifications, lang);
+    const oppContext = buildOppContext(opportunities as any[], lang);
+
+    const coachResponse = await generateCoachResponse(
+      lastUserMessage,
+      conversationHistory,
+      lang,
+      user._id,
+      profileContext + '\n\n' + oppContext
+    );
+
     await incrementUserQuota(userEmail);
-
-    // Get updated quota status
     const updatedQuota = await getUserQuotaStatus(userEmail);
 
-    console.log('✅ Coach message processed successfully', {
-      email: userEmail,
-      lang,
-      messageLength: lastUserMessage.length,
-      responseLength: coachResponse.length,
-    });
-
-    res.json({
-      response: coachResponse,
-      quota: updatedQuota,
-    });
+    res.json({ response: coachResponse, quota: updatedQuota });
   } catch (error) {
     console.error('❌ Error in coach route', {
       error: error instanceof Error ? error.message : 'Unknown error',
     });
-
-    res.status(500).json({
-      error: 'Unable to generate coach response. Please try again later.',
-    });
+    res.status(500).json({ error: 'Unable to generate coach response. Please try again later.' });
   }
 });
 
 /**
  * POST /coach/stream
- * Stream a coach response in real-time using Server-Sent Events (SSE)
- * Requires authentication
- * Rate limited to 15 messages per day per user
  */
 router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => {
   try {
@@ -108,45 +175,33 @@ router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => 
       lang?: string;
     };
 
-    // Validate input
     if (!messages || messages.length === 0) {
-      return res.status(400).json({
-        error: 'Messages array is required and cannot be empty',
-      });
+      return res.status(400).json({ error: 'Messages array is required and cannot be empty' });
     }
 
-    // Get user email from JWT
     const userEmail = req.user?.email;
     if (!userEmail) {
-      return res.status(401).json({
-        error: 'User email not found in token',
-      });
+      return res.status(401).json({ error: 'User email not found in token' });
     }
 
-    // Check quota before processing
     const quotaCheck = await checkUserQuota(userEmail);
 
     if (!quotaCheck.allowed) {
-      console.warn('⚠️ User quota exceeded for stream', {
-        email: userEmail,
-        limit: quotaCheck.limit,
-      });
-
+      console.warn('⚠️ User quota exceeded for stream', { email: userEmail, limit: quotaCheck.limit });
       return res.status(403).json({
-        error: 'Limite quotidienne atteinte. ASUKA COACH sera de retour à minuit !',
+        error: lang === 'fr'
+          ? `Limite quotidienne atteinte (${quotaCheck.limit} messages/jour). ASUKA COACH sera disponible à partir de minuit.`
+          : `Daily limit reached (${quotaCheck.limit} messages/day). ASUKA COACH will be available again at midnight.`,
         quota: quotaCheck,
+        resetAt: midnight().toISOString(),
       });
     }
 
-    // Extract the last user message
     const lastUserMessage = messages[messages.length - 1]?.content;
     if (!lastUserMessage) {
-      return res.status(400).json({
-        error: 'Last message must be from user with content',
-      });
+      return res.status(400).json({ error: 'Last message must be from user with content' });
     }
 
-    // Convert messages format
     const conversationHistory = messages
       .slice(0, -1)
       .map((msg) => ({
@@ -154,56 +209,75 @@ router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => 
         content: msg.content,
       }));
 
-    // Set SSE headers
+    const collections = await getCollections();
+    const user = await collections.users.findOne({ _id: req.user?.id });
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const [education, experiences, skills, certifications, opportunities] = await Promise.all([
+      collections.education.find({ userId: req.user?.id }).sort({ startDate: -1 }).limit(10).lean(),
+      collections.experiences.find({ userId: req.user?.id }).sort({ startDate: -1 }).limit(10).lean(),
+      collections.skills.find({ userId: req.user?.id }).lean(),
+      collections.certifications.find({ userId: req.user?.id }).lean(),
+      collections.opportunities.find({})
+        .select({ title_fr: 1, title_en: 1, title: 1, type: 1, org_name: 1, organization: 1, location: 1, deadline: 1, tags: 1 })
+        .limit(20).lean(),
+    ]);
+
+    const profileContext = buildProfileContext(user as any, education, experiences, skills, certifications, lang);
+    const oppContext = buildOppContext(opportunities as any[], lang);
+
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('Access-Control-Allow-Origin', '*');
 
-    // Send initial connection message
     res.write('data: {"status": "connected"}\n\n');
 
-    // Increment quota before streaming
     await incrementUserQuota(userEmail);
 
-    // Stream the response
     try {
       let fullResponse = '';
 
-      for await (const chunk of streamCoachResponse(lastUserMessage, conversationHistory, lang)) {
+      for await (const chunk of streamCoachResponse(
+        lastUserMessage,
+        conversationHistory,
+        lang,
+        user._id,
+        profileContext + '\n\n' + oppContext
+      )) {
         fullResponse += chunk;
-
         res.write(`data: ${JSON.stringify({ content: chunk, type: 'stream' })}\n\n`);
       }
 
-      // Get updated quota status
       const updatedQuota = await getUserQuotaStatus(userEmail);
+      res.write(`data: ${JSON.stringify({ status: 'complete', quota: updatedQuota })}\n\n`);
 
-      // Send completion message with quota info
-      res.write(
-        `data: ${JSON.stringify({
-          status: 'complete',
-          quota: updatedQuota,
-        })}\n\n`
-      );
+    } catch (streamError: any) {
+      const msg = streamError?.message || '';
+      console.error('❌ Error during coach stream', { error: msg });
 
-      console.log('✅ Coach stream completed successfully', {
-        email: userEmail,
-        lang,
-        messageLength: lastUserMessage.length,
-        responseLength: fullResponse.length,
-      });
-    } catch (streamError) {
-      console.error('❌ Error during coach stream', {
-        error: streamError instanceof Error ? streamError.message : 'Unknown error',
-      });
-
-      res.write(
-        `data: ${JSON.stringify({
+      if (msg === 'QUOTA_EXCEEDED') {
+        res.write(`data: ${JSON.stringify({
           status: 'error',
-          error: 'Stream error occurred',
-        })}\n\n`
-      );
+          error: lang === 'fr'
+            ? '⚠️ Limite de quota IA atteinte. Groq et Gemini sont tous les deux indisponibles. Réessaie dans quelques heures.'
+            : '⚠️ AI quota limit reached. Both Groq and Gemini are unavailable. Please retry in a few hours.',
+          errorCode: 'QUOTA_EXCEEDED',
+        })}\n\n`);
+      } else if (msg === 'MODEL_NOT_FOUND') {
+        res.write(`data: ${JSON.stringify({
+          status: 'error',
+          error: lang === 'fr'
+            ? 'Configuration IA incorrecte. L\'équipe technique a été notifiée.'
+            : 'AI configuration error. The technical team has been notified.',
+          errorCode: 'MODEL_NOT_FOUND',
+        })}\n\n`);
+      } else {
+        res.write(`data: ${JSON.stringify({ status: 'error', error: msg || 'Stream error occurred' })}\n\n`);
+      }
     }
 
     res.end();
@@ -213,16 +287,9 @@ router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => 
     });
 
     if (!res.headersSent) {
-      res.status(500).json({
-        error: 'Unable to stream coach response. Please try again later.',
-      });
+      res.status(500).json({ error: 'Unable to stream coach response. Please try again later.' });
     } else {
-      res.write(
-        `data: ${JSON.stringify({
-          status: 'error',
-          error: 'Unexpected error occurred',
-        })}\n\n`
-      );
+      res.write(`data: ${JSON.stringify({ status: 'error', error: 'Unexpected error occurred' })}\n\n`);
       res.end();
     }
   }
@@ -230,31 +297,21 @@ router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => 
 
 /**
  * GET /coach/quota
- * Get current user's quota status
- * Requires authentication
  */
 router.get('/quota', authenticate, async (req: AuthRequest, res: Response) => {
   try {
     const userEmail = req.user?.email;
     if (!userEmail) {
-      return res.status(401).json({
-        error: 'User email not found in token',
-      });
+      return res.status(401).json({ error: 'User email not found in token' });
     }
 
     const quotaStatus = await getUserQuotaStatus(userEmail);
-
-    res.json({
-      quota: quotaStatus,
-    });
+    res.json({ quota: quotaStatus });
   } catch (error) {
     console.error('❌ Error getting quota status', {
       error: error instanceof Error ? error.message : 'Unknown error',
     });
-
-    res.status(500).json({
-      error: 'Unable to retrieve quota status',
-    });
+    res.status(500).json({ error: 'Unable to retrieve quota status' });
   }
 });
 

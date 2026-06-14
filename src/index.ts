@@ -11,6 +11,7 @@ import rateLimit from 'express-rate-limit';
 import mongoose from 'mongoose';
 import { connectDB } from './db/index';
 import { initializeQuotaService } from './services/quota-service';
+import { initializeRedisCache } from './services/coach-ai/redis-cache';
 import { authRoutes } from './routes/auth';
 import { userRoutes } from './routes/user';
 import { usersRoutes } from './routes/users';
@@ -29,10 +30,13 @@ import { reportRoutes } from './routes/reports';
 import { opportunityRoutes } from './routes/opportunities';
 import { adminRoutes } from './routes/admin';
 import { adminBadgesRouter } from './routes/admin-badges';
+import { adminMetricsRoutes } from './routes/admin-llm-metrics';
 import { institutionsRoutes } from './routes/institutions';
 import { rewardsLedgerRoutes } from './routes/rewards-ledger';
 import { userRolesRoutes } from './routes/user-roles';
 import { moderationRoutes } from './routes/moderation';
+import { profileAiRoutes } from './routes/profile-ai';
+import { profileImportRoutes } from './routes/profile-import';
 import env from './config';
 
 const app = express();
@@ -54,14 +58,17 @@ connectDB().catch(err => {
 // Initialize ASUKA COACH Quota Service
 initializeQuotaService();
 
+// Initialize Redis Cache Service
+initializeRedisCache();
+
 // Security Middleware
 app.use(helmet());
 
 // CORS Configuration
-const corsOrigin = NODE_ENV === 'production' 
-  ? env.FRONTEND_URL 
-  : ['http://localhost:3000', 'https://asukaone.netlify.app', 'http://localhost:3000', 'http://127.0.0.1:5173'];
-
+const corsOrigin = NODE_ENV === 'production'
+  ? [env.FRONTEND_URL, 'https://asukaone.netlify.app'].filter(Boolean)
+  : ['http://localhost:3000', 'https://asukaone.netlify.app', 'http://127.0.0.1:5173'];
+  
 app.use(cors({
   origin: corsOrigin,
   credentials: true,
@@ -113,10 +120,13 @@ app.use('/api/reports', reportRoutes);
 app.use('/api/opportunities', opportunityRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/admin', adminBadgesRouter);
+app.use('/api/admin', adminMetricsRoutes);
 app.use('/api/institutions', institutionsRoutes);
 app.use('/api/rewards-ledger', rewardsLedgerRoutes);
 app.use('/api/user-roles', userRolesRoutes);
 app.use('/api/moderation', moderationRoutes);
+app.use('/api/profile-ai', profileAiRoutes);
+app.use('/api/profile-import', profileImportRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

@@ -47,7 +47,41 @@
   avatarUrl?: string | null;
   cvUrl?: string | null;
   bio?: string;
+  industries?: string[];
+  causes?: string[];
+  social_links?: {
+    linkedin?: string | null;
+    github?: string | null;
+    behance?: string | null;
+    website?: string | null;
+  };
+  video_intro_url?: string | null;
+  visibility?: 'public' | 'recruiters' | 'private';
   profileCompletion?: number;
+  aiSummary?: string;
+  aiSummaryUpdatedAt?: Date | null;
+  
+  // Personal Information
+  preferred_name?: string | null;
+  gender?: 'male' | 'female' | null;
+  date_of_birth?: Date | null;
+  nationality?: string | null;
+  residence_country?: string | null;
+  city?: string | null;
+  languages_spoken?: string[];
+  preferred_language?: string | null;
+  willing_to_relocate?: boolean;
+  remote_available?: boolean;
+  dream_career?: string | null;
+  future_vision?: string | null;
+  personality_insights?: any;
+  readiness?: any;
+  cvStoragePath?: string | null;
+  cvGeneratedAt?: Date | null;
+  cvDailyCount?: number;
+  cvDailyResetDate?: string | null;
+  lastProfileImportAt?: Date | null;
+  lastAiInsightsAt?: Date | null;
   
   // Phone verification (legacy)
   isVerified: boolean;
@@ -169,6 +203,7 @@ export interface EducationDoc {
   endDate?: Date | null;
   currentlyStudying: boolean;
   description: string;
+  country?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -196,6 +231,9 @@ export interface ExperienceDoc {
   currentlyWorking: boolean;
   description: string;
   location: string;
+  kind?: string;
+  impact?: string | null;
+  teamSize?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -205,6 +243,7 @@ export interface SkillDoc {
   userId: string;
   name: string;
   category: string;
+  level: number;
   endorsements: number;
   createdAt: Date;
   updatedAt: Date;
@@ -218,6 +257,7 @@ export interface PortfolioDoc {
   url: string;
   imageUrl: string;
   tags: string[];
+  kind?: string;
   createdAt: Date;
   updatedAt: Date;
 }

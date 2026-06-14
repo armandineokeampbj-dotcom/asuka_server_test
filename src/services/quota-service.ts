@@ -173,11 +173,9 @@ export async function incrementUserQuota(
 
     const remaining = Math.max(0, DAILY_MESSAGE_LIMIT - quota.messageCount);
 
-    console.log('📊 User quota incremented', {
-      email: normalizedEmail,
-      messageCount: quota.messageCount,
-      remaining,
-    });
+    if (remaining <= 3) {
+      console.warn(`⚠️  [Quota] ${normalizedEmail} — ${remaining} message(s) restant(s) aujourd'hui`);
+    }
 
     return {
       success: true,

@@ -1,13 +1,13 @@
 /**
  * Google Generative AI Service
  * Handles all interactions with Google Gen AI API for ASUKA COACH
+ * Now with multi-LLM fallback and RAG support
  */
 
-import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from '@google/generative-ai';
+import { HarmCategory, HarmBlockThreshold } from '@google/generative-ai';
 import env from '../config';
-
-// Initialize Google Generative AI client
-const client = new GoogleGenerativeAI(env.GOOGLE_GENAI_API_KEY);
+import { callWithFallback, callWithFallbackStream } from './coach-ai/multi-llm';
+import { searchUserDocs, getUserDocsRecent } from './coach-ai/rag-service';
 
 /**
  * ASUKA COACH System Instruction (Strict Rules)
@@ -36,78 +36,85 @@ Règles strictes et absolues :
    - Tu es positif, encourageant et motivant.
    - Tu utilise un langage accessible pour des jeunes (20-35 ans).
    - Tu utilises des emojis modérément pour dynamiser tes réponses.
-   - Tu poses des questions de suivi pour mieux comprendre les besoins de l'utilisateur.`;
+   - Tu poses des questions de suivi pour mieux comprendre les besoins de l'utilisateur.
+
+5) Utilisation du profil et des opportunités :
+   - Quand un profil utilisateur est fourni dans le contexte (section "=== PROFIL ==="), utilise-le pour personnaliser tes réponses sans jamais dire explicitement que tu as accès à son profil.
+   - Quand des opportunités sont listées dans le contexte (section "=== OPPORTUNITÉS ==="), recommande celles qui sont pertinentes pour l'utilisateur selon ses compétences et aspirations.
+   - Si l'utilisateur parle de ses forces, faiblesses ou orientation de carrière, base-toi sur ses expériences et compétences réelles.
+   - Ne mentionne JAMAIS que tu consultes un profil ou une liste, sauf si l'utilisateur le demande explicitement.`;
 
 /**
- * Generate a response from ASUKA COACH
+ * Generate a response from ASUKA COACH with multi-LLM fallback and RAG
  * @param userMessage - The user's message
- * @param conversationHistory - Previous messages in the conversation (optional)
+ * @param conversationHistory - Previous messages in the conversation (optional, limited to last 5)
  * @param userLanguage - Preferred language ('fr' or 'en', defaults to 'fr')
+ * @param userId - User ID for RAG lookup (optional)
+ * @param aiSummary - AI summary of user profile for personalization
  * @returns The coach's response
  */
 export async function generateCoachResponse(
   userMessage: string,
   conversationHistory?: Array<{ role: 'user' | 'model'; content: string }>,
-  userLanguage: string = 'fr'
+  userLanguage: string = 'fr',
+  userId?: string,
+  aiSummary?: string
 ): Promise<string> {
   try {
-    // Build the full conversation
+    // Limiter l'historique aux 5 derniers messages pour respecter le budget de tokens (max 1000)
+    const limitedHistory = (conversationHistory || []).slice(-5);
+
+    // Construire le system prompt personnalisé
+    let systemPrompt = ASUKA_COACH_SYSTEM_INSTRUCTION;
+    if (aiSummary) {
+      systemPrompt += `\n\n${aiSummary}`;
+    }
+
+    // Récupérer les documents RAG pertinents si userId est fourni
+    let ragContext = '';
+    if (userId && userMessage.length > 0) {
+      try {
+        // Chercher si la question concerne des historiques/commandes/données utilisateur
+        const ragKeywords = ['ma', 'mon', 'mes', 'historique', 'commande', 'projet', 'objectif', 'compétence', 'expérience'];
+        const queryHasRAGKeyword = ragKeywords.some((kw) => userMessage.toLowerCase().includes(kw));
+
+        if (queryHasRAGKeyword) {
+          const ragResults = await searchUserDocs(userId, userMessage, 3);
+          if (ragResults.length > 0) {
+            ragContext = '\n\n[Contexte utilisateur pertinent]:\n';
+            ragResults.forEach((result, idx) => {
+              ragContext += `${idx + 1}. ${result.content}\n`;
+            });
+          }
+        }
+      } catch (ragError) {
+        console.warn('⚠️ RAG search failed, continuing without context');
+      }
+    }
+
+    // Ajouter le contexte RAG au system prompt si disponible
+    if (ragContext) {
+      systemPrompt += ragContext;
+    }
+
+    // Préparer les messages pour l'API LLM
+    // Convertir les rôles du format Gemini (user/model) au format OpenAI (user/assistant)
     const messages = [
-      ...(conversationHistory || []),
-      {
-        role: 'user' as const,
-        content: userMessage,
-      },
+      ...limitedHistory.map((msg) => ({
+        role: msg.role === 'model' ? ('assistant' as const) : ('user' as const),
+        content: msg.content,
+      })),
+      { role: 'user' as const, content: userMessage },
     ];
 
-    // Get the model
-    const model = client.getGenerativeModel({
-      model: 'gemini-2.5-flash',
-      systemInstruction: ASUKA_COACH_SYSTEM_INSTRUCTION,
-      safetySettings: [
-        {
-          category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-          threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
-        },
-        {
-          category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-          threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
-        },
-        {
-          category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-          threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
-        },
-        {
-          category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-          threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
-        },
-      ],
-    });
+    // Appeler le LLM avec fallback (passer userId pour enregistrement des métriques)
+    const result = await callWithFallback(
+      messages,
+      systemPrompt,
+      userId
+    );
 
-    // Generate content
-    const result = await model.generateContent({
-      contents: messages.map((msg) => ({
-        role: msg.role,
-        parts: [{ text: msg.content }],
-      })),
-      generationConfig: {
-        temperature: 0.7,
-        topK: 40,
-        topP: 0.95,
-        maxOutputTokens: 512,
-      },
-    });
-
-    const response = result.response;
-    const text = response.text();
-
-    console.log('✅ Coach response generated successfully', {
-      userLanguage,
-      inputLength: userMessage.length,
-      outputLength: text.length,
-    });
-
-    return text;
+    return result.content;
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     console.error('❌ Error generating coach response', {
@@ -124,88 +131,88 @@ export async function generateCoachResponse(
 }
 
 /**
- * Stream a response from ASUKA COACH (for real-time streaming)
+ * Stream a response from ASUKA COACH with multi-LLM fallback and RAG
  * @param userMessage - The user's message
- * @param conversationHistory - Previous messages in the conversation (optional)
+ * @param conversationHistory - Previous messages in the conversation (optional, limited to last 5)
  * @param userLanguage - Preferred language ('fr' or 'en', defaults to 'fr')
+ * @param userId - User ID for RAG lookup (optional)
+ * @param aiSummary - AI summary of user profile for personalization
  * @returns An async generator that yields chunks of the response
  */
 export async function* streamCoachResponse(
   userMessage: string,
   conversationHistory?: Array<{ role: 'user' | 'model'; content: string }>,
-  userLanguage: string = 'fr'
+  userLanguage: string = 'fr',
+  userId?: string,
+  aiSummary?: string
 ): AsyncGenerator<string, void, unknown> {
   try {
-    // Build the full conversation
-    const messages = [
-      ...(conversationHistory || []),
-      {
-        role: 'user' as const,
-        content: userMessage,
-      },
-    ];
+    // Limiter l'historique aux 5 derniers messages
+    const limitedHistory = (conversationHistory || []).slice(-5);
 
-    // Get the model
-    const model = client.getGenerativeModel({
-      model: 'gemini-2.5-flash',
-      systemInstruction: ASUKA_COACH_SYSTEM_INSTRUCTION,
-      safetySettings: [
-        {
-          category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-          threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
-        },
-        {
-          category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-          threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
-        },
-        {
-          category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-          threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
-        },
-        {
-          category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-          threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE,
-        },
-      ],
-    });
+    // Construire le system prompt personnalisé
+    let systemPrompt = ASUKA_COACH_SYSTEM_INSTRUCTION;
+    if (aiSummary) {
+      systemPrompt += `\n\n${aiSummary}`;
+    }
 
-    // Stream content
-    const result = await model.generateContentStream({
-      contents: messages.map((msg) => ({
-        role: msg.role,
-        parts: [{ text: msg.content }],
-      })),
-      generationConfig: {
-        temperature: 0.7,
-        topK: 40,
-        topP: 0.95,
-        maxOutputTokens: 512,
-      },
-    });
+    // Récupérer les documents RAG pertinents si userId est fourni
+    let ragContext = '';
+    if (userId && userMessage.length > 0) {
+      try {
+        const ragKeywords = ['ma', 'mon', 'mes', 'historique', 'commande', 'projet', 'objectif', 'compétence', 'expérience'];
+        const queryHasRAGKeyword = ragKeywords.some((kw) => userMessage.toLowerCase().includes(kw));
 
-    console.log('🔄 Starting to stream coach response', {
-      userLanguage,
-      inputLength: userMessage.length,
-    });
-
-    for await (const chunk of result.stream) {
-      const text = chunk.text();
-      if (text) {
-        yield text;
+        if (queryHasRAGKeyword) {
+          const ragResults = await searchUserDocs(userId, userMessage, 3);
+          if (ragResults.length > 0) {
+            ragContext = '\n\n[Contexte utilisateur pertinent]:\n';
+            ragResults.forEach((result, idx) => {
+              ragContext += `${idx + 1}. ${result.content}\n`;
+            });
+          }
+        }
+      } catch (ragError) {
+        console.warn('⚠️ RAG search failed, continuing without context');
       }
     }
 
-    console.log('✅ Coach response stream completed', { userLanguage });
+    if (ragContext) {
+      systemPrompt += ragContext;
+    }
+
+    // Préparer les messages
+    // Convertir les rôles du format Gemini (user/model) au format OpenAI (user/assistant)
+    const messages = [
+      ...limitedHistory.map((msg) => ({
+        role: msg.role === 'model' ? ('assistant' as const) : ('user' as const),
+        content: msg.content,
+      })),
+      { role: 'user' as const, content: userMessage },
+    ];
+
+    for await (const chunk of callWithFallbackStream(messages, systemPrompt)) {
+      yield chunk;
+    }
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     console.error('❌ Error streaming coach response', { error: errorMessage });
 
-    // Yield an error message
-    if (userLanguage === 'en') {
-      yield "I'm sorry, I'm experiencing technical difficulties. Please try again in a moment.";
+    if (errorMessage === 'QUOTA_EXCEEDED') {
+      yield userLanguage === 'fr'
+        ? '⚠️ Le service IA est temporairement indisponible : quota Gemini épuisé et Groq non configuré. Contacte l\'équipe ASUKA ou réessaie demain.'
+        : '⚠️ AI service temporarily unavailable: Gemini quota exceeded and Groq not configured. Contact ASUKA team or retry tomorrow.';
+    } else if (errorMessage === 'MODEL_NOT_FOUND') {
+      yield userLanguage === 'fr'
+        ? '⚠️ Configuration IA incorrecte. L\'équipe technique a été notifiée.'
+        : '⚠️ AI configuration error. The technical team has been notified.';
     } else {
-      yield 'Désolé, j\'éprouve des difficultés techniques. Veuillez réessayer dans un instant.';
+      yield userLanguage === 'fr'
+        ? 'Désolé, j\'éprouve des difficultés techniques. Veuillez réessayer dans un instant.'
+        : 'I\'m sorry, I\'m experiencing technical difficulties. Please try again in a moment.';
     }
+    // Re-throw so coach.ts can detect QUOTA_EXCEEDED and send a structured SSE error
+    throw error;
   }
 }
 

@@ -140,14 +140,7 @@ function extractErrorDetails(error: unknown): { type: string; message: string } 
  */
 export async function connectDB(): Promise<void> {
   if (isConnected && mongoose.connection.readyState === 1) {
-    console.log('📌 MongoDB already connected');
-    const dbName = mongoose.connection.db?.databaseName;
-    if (dbName !== 'asuka_db') {
-      console.warn(`⚠️  WARNING: Connected to database "${dbName}", expected "asuka_db"`);
-    } else {
-      console.log('✅ Database verified: asuka_db');
-    }
-    return;
+    return; // Déjà connecté — vérifié au démarrage, pas de log répété
   }
 
   if (!PRIMARY_URI) {

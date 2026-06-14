@@ -63,4 +63,44 @@ router.post(
   }
 );
 
+// GET /api/notifications - Récupérer les notifications de l'utilisateur authentifié
+router.get('/', authenticate, async (req: AuthRequest, res: Response) => {
+  try {
+    const collections = await getCollections();
+    const user = await collections.users.findOne({ _id: req.user?.id });
+    
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    return res.json({ notifications: user.notifications || [] });
+  } catch (error) {
+    console.error('Get notifications error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// PUT /api/notifications/mark-all-read - Marquer toutes les notifications comme lues
+router.put('/mark-all-read', authenticate, async (req: AuthRequest, res: Response) => {
+  try {
+    const collections = await getCollections();
+    const now = new Date();
+
+    await collections.users.findOneAndUpdate(
+      { _id: req.user?.id },
+      {
+        $set: { 
+          'notifications.$[].read_at': now,
+          updatedAt: now,
+        },
+      }
+    );
+
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('Mark all notifications as read error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 export { router as notificationsRoutes };

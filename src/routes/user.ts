@@ -4,6 +4,8 @@ import { authenticate, AuthRequest } from "../middleware/auth";
 import { body, validationResult } from "express-validator";
 import bcrypt from "bcryptjs";
 import { logAuthSuccess, logAuthError } from "../services/logger";
+import { generateAISummary } from "../services/coach-ai/generate-ai-summary";
+import { enrichUserDocuments, addExperienceToUserDocs, addEducationToUserDocs, addCertificationToUserDocs, addPortfolioToUserDocs } from "../services/coach-ai/enrich-user-docs";
 
 const router = Router();
 
@@ -137,6 +139,44 @@ router.patch(
       }
 
       logAuthSuccess("UPDATE_PROFILE", "User profile updated", req.user.id);
+
+      // Régénérer le aiSummary et enrichir les user_docs de façon asynchrone
+      if (
+        firstName !== undefined ||
+        lastName !== undefined ||
+        interests !== undefined ||
+        location !== undefined
+      ) {
+        // Faire la régénération et enrichissement de façon asynchrone (sans attendre)
+        (async () => {
+          try {
+            const userLang = result.language || 'fr';
+            
+            // 1. Régénérer le aiSummary
+            const newAISummary = await generateAISummary(result, userLang);
+            await collections.users.updateOne(
+              { _id: req.user!.id },
+              {
+                $set: {
+                  aiSummary: newAISummary,
+                  aiSummaryUpdatedAt: new Date(),
+                },
+              }
+            );
+            console.log('✅ AI summary regenerated for user', { userId: req.user!.id });
+
+            // 2. Enrichir les user_docs avec les données du profil
+            await enrichUserDocuments(req.user!.id, result);
+
+          } catch (error) {
+            console.error('⚠️ Error in profile enrichment:', {
+              userId: req.user!.id,
+              error: error instanceof Error ? error.message : 'Unknown error',
+            });
+            // Ne pas lever l'erreur - ce n'est pas critique
+          }
+        })();
+      }
 
       res.json({
         user: {
