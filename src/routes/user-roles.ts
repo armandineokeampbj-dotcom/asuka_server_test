@@ -1,28 +1,27 @@
 import { Router, Response } from "express";
+import { randomUUID } from "crypto";
 import { getCollections } from "../db";
 import { authenticate, AuthRequest } from "../middleware/auth";
-import { requireAdmin } from "../middleware/admin";
-import { ObjectId } from "mongodb";
+import { requireAnyAdmin, requireEditor } from "../middleware/admin-roles";
 
 const router = Router();
 
 // GET /api/user-roles - List all user roles
-router.get('/', authenticate, requireAdmin, async (req: AuthRequest, res: Response) => {
+router.get('/', authenticate, requireAnyAdmin, async (req: AuthRequest, res: Response) => {
   try {
     const collections = await getCollections();
-    const roles = await collections.users
-      .find({})
-      .select({ _id: 1, email: 1, role: 1, createdAt: 1 })
-      .sort({ createdAt: -1 })
+    const users = await collections.users
+      .find({} as any, { _id: 1, email: 1, role: 1, createdAt: 1 } as any)
+      .sort({ createdAt: -1 } as any)
       .lean();
-    
+
     res.json({
-      user_roles: (roles || []).map((r: any) => ({
-        id: r._id,
-        user_id: r._id,
-        email: r.email,
-        role: r.role || 'user',
-        granted_at: r.createdAt,
+      user_roles: (users || []).map((u: any) => ({
+        id: u._id,
+        user_id: u._id,
+        email: u.email,
+        role: u.role || 'user',
+        granted_at: u.createdAt,
       })),
     });
   } catch (error) {
@@ -32,33 +31,19 @@ router.get('/', authenticate, requireAdmin, async (req: AuthRequest, res: Respon
 });
 
 // POST /api/user-roles - Grant role to user
-router.post('/', authenticate, requireAdmin, async (req: AuthRequest, res: Response) => {
+router.post('/', authenticate, requireAnyAdmin, requireEditor, async (req: AuthRequest, res: Response) => {
+  const { userId, role } = req.body;
+  if (!userId || !role) return res.status(400).json({ error: 'userId and role required' });
+
+  const validRoles = ['user', 'admin_super', 'admin_b', 'collaborator_c'];
+  if (!validRoles.includes(role)) return res.status(400).json({ error: 'Invalid role' });
+
   try {
-    const { user_id, role } = req.body;
-    if (!user_id || !role) {
-      return res.status(400).json({ error: 'user_id and role required' });
-    }
-
-    if (!['user', 'moderator', 'admin'].includes(role)) {
-      return res.status(400).json({ error: 'Invalid role' });
-    }
-
     const collections = await getCollections();
-    const result = await collections.users.updateOne(
-      { _id: new ObjectId(user_id) },
-      { $set: { role } }
-    );
+    const result = await collections.users.updateOne({ _id: userId }, { role } as any);
+    if (result.matchedCount === 0) return res.status(404).json({ error: 'User not found' });
 
-    if (result.matchedCount === 0) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
-    res.status(201).json({
-      id: new ObjectId(),
-      user_id,
-      role,
-      granted_at: new Date(),
-    });
+    res.status(201).json({ id: randomUUID(), user_id: userId, role, granted_at: new Date() });
   } catch (error) {
     console.error('Grant role error:', error);
     res.status(500).json({ error: 'Failed to grant role' });
@@ -66,20 +51,12 @@ router.post('/', authenticate, requireAdmin, async (req: AuthRequest, res: Respo
 });
 
 // DELETE /api/user-roles/:id - Revoke role (reset to 'user')
-router.delete('/:id', authenticate, requireAdmin, async (req: AuthRequest, res: Response) => {
+router.delete('/:id', authenticate, requireAnyAdmin, requireEditor, async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
   try {
-    const { id } = req.params;
     const collections = await getCollections();
-
-    const result = await collections.users.updateOne(
-      { _id: new ObjectId(id) },
-      { $set: { role: 'user' } }
-    );
-
-    if (result.matchedCount === 0) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
+    const result = await collections.users.updateOne({ _id: id }, { role: 'user' } as any);
+    if (result.matchedCount === 0) return res.status(404).json({ error: 'User not found' });
     res.json({ success: true });
   } catch (error) {
     console.error('Revoke role error:', error);

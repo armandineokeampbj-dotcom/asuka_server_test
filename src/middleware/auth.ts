@@ -15,12 +15,17 @@ export interface AuthRequest extends Request {
     location: string;
     country: string;
     language: "fr" | "en";
-    role: "user" | "admin";
+    role: "user" | "admin_super" | "admin_b" | "collaborator_c";
     isVerified: boolean;
     phoneVerifiedAt?: Date;
     status: "active" | "suspended" | "inactive";
     balance: number;
     pendingBalance: number;
+    // Admin fields — populated from JWT or DB fallback
+    adminProfileId?: string;
+    adminRole?: "super_admin" | "admin_b" | "collaborator_c";
+    permissions?: "editor" | "reader" | null;
+    parentAdminId?: string | null;
   };
   file?: any;
   userId?: string;
@@ -47,7 +52,6 @@ export const authenticate = async (req: AuthRequest, res: Response, next: NextFu
       return sendError(res, createError('USER_NOT_FOUND'));
     }
 
-    // Vérifier que le compte n'est pas suspendu
     if (user.status !== "active") {
       logAuthError("ACCOUNT_SUSPENDED", `Account is ${user.status}`, user._id);
       return sendError(res, createError('ACCOUNT_SUSPENDED', `Your account is ${user.status}`));
@@ -62,7 +66,7 @@ export const authenticate = async (req: AuthRequest, res: Response, next: NextFu
       location: user.location,
       country: user.country,
       language: user.language,
-      role: user.role,
+      role: (user as any).role,
       isVerified: user.isVerified,
       status: user.status,
       balance: user.balance,
@@ -71,6 +75,25 @@ export const authenticate = async (req: AuthRequest, res: Response, next: NextFu
 
     // Alias for req.userId (backward compatibility)
     req.userId = user._id;
+
+    // Populate admin fields
+    const userRole = (user as any).role as string;
+    if (decoded.adminRole) {
+      // New token — admin fields embedded, no extra DB query
+      req.user.adminProfileId = decoded.adminProfileId ?? undefined;
+      req.user.adminRole = decoded.adminRole;
+      req.user.permissions = decoded.permissions ?? null;
+      req.user.parentAdminId = decoded.parentAdminId ?? null;
+    } else if (['admin_super', 'admin_b', 'collaborator_c'].includes(userRole)) {
+      // Old token without admin fields — fallback DB lookup
+      const adminProfile = await (collections.adminProfiles as any).findOne({ userId: user._id }).lean();
+      if (adminProfile) {
+        req.user.adminProfileId = String(adminProfile._id);
+        req.user.adminRole = adminProfile.role;
+        req.user.permissions = adminProfile.permissions ?? null;
+        req.user.parentAdminId = adminProfile.parentAdminId ?? null;
+      }
+    }
 
     // Mettre à jour lastActivityAt
     collections.users.updateOne(

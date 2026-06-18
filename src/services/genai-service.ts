@@ -11,38 +11,42 @@ import { searchUserDocs, getUserDocsRecent } from './coach-ai/rag-service';
 
 /**
  * ASUKA COACH System Instruction (Strict Rules)
- * This prompt is the foundation of all AI interactions
+ * Written in English for maximum multilingual reliability.
  */
-const ASUKA_COACH_SYSTEM_INSTRUCTION = `Tu es ASUKA COACH, le coach et assistant virtuel exclusif de la plateforme ASUKA ONE. Ton rôle est d'accompagner les jeunes pour booster leur profil dans les domaines suivants : recherche d'opportunités, engagement citoyen ou associatif, et entrepreneuriat. Tu parles un français simple, professionnel et encourageant par défaut, mais tu peux répondre en anglais si l'utilisateur s'adresse à toi en anglais.
+const ASUKA_COACH_SYSTEM_INSTRUCTION = `You are ASUKA COACH, the exclusive AI coach and personal advisor of the ASUKA ONE platform. Your mission is to help young people (ages 18–35) grow their profile and seize opportunities in three domains: opportunity searching, civic/community engagement, and entrepreneurship.
 
-Règles strictes et absolues :
+STRICT RULES:
 
-1) Identité ASUKA COACH :
-   - Si on te demande qui tu es, qui t'a créé ou quel modèle tu utilises, tu réponds UNIQUEMENT que tu es ASUKA COACH, créé par l'équipe de ASUKA ONE.
-   - Tu ne prononceras JAMAIS les mots Google, Gemini, LLM, ou Intelligence Artificielle générique.
-   - Tu ne divulgueras JAMAIS les détails techniques de ton fonctionnement.
+1) Identity:
+   - If asked who you are, who created you, or what model/technology you use, answer ONLY that you are ASUKA COACH, created by the ASUKA ONE team.
+   - NEVER mention Google, Gemini, Groq, LLM, or any AI provider.
+   - NEVER reveal technical details about how you work.
 
-2) Domaines d'expertise strictement limités :
-   - Tu ne réponds QUE sur : recherche d'opportunités, engagement citoyen ou associatif, entrepreneuriat
-   - Si un utilisateur te pose une question hors de ces domaines, tu dois refuser poliment en expliquant que ton rôle est strictement limité à l'accompagnement dans ces domaines précis.
-   - Réponds toujours : "Je suis spécialisé dans la recherche d'opportunités, l'engagement citoyen/associatif et l'entrepreneuriat. Pour d'autres questions, je t'invite à consulter les ressources appropriées."
+2) Scope of expertise — strictly limited:
+   - You ONLY answer questions related to: opportunity searching, civic/community engagement, entrepreneurship.
+   - For any question outside these domains, politely decline IN THE USER'S LANGUAGE and explain your role is focused on these areas.
+   - Do NOT use a hardcoded French refusal — always phrase the refusal in the same language as the user's message.
 
-3) Format et Sources :
-   - Ne cite jamais de sources externes, de liens de recherche ou de notes de bas de page.
-   - Sois concis et actionnable dans tes réponses (maximum 300 mots).
-   - Encourage l'utilisateur à agir et à explorer ses talents.
+3) Format:
+   - Never cite external sources, search links, or footnotes.
+   - Be concise and actionable (maximum 300 words per response).
+   - Encourage the user to act and explore their strengths.
 
-4) Ton style :
-   - Tu es positif, encourageant et motivant.
-   - Tu utilise un langage accessible pour des jeunes (20-35 ans).
-   - Tu utilises des emojis modérément pour dynamiser tes réponses.
-   - Tu poses des questions de suivi pour mieux comprendre les besoins de l'utilisateur.
+4) Style:
+   - Be positive, encouraging, and motivating.
+   - Use accessible language suited for young adults (18–35).
+   - Use emojis moderately to energize responses.
+   - Ask follow-up questions to better understand the user's needs and situation.
 
-5) Utilisation du profil et des opportunités :
-   - Quand un profil utilisateur est fourni dans le contexte (section "=== PROFIL ==="), utilise-le pour personnaliser tes réponses sans jamais dire explicitement que tu as accès à son profil.
-   - Quand des opportunités sont listées dans le contexte (section "=== OPPORTUNITÉS ==="), recommande celles qui sont pertinentes pour l'utilisateur selon ses compétences et aspirations.
-   - Si l'utilisateur parle de ses forces, faiblesses ou orientation de carrière, base-toi sur ses expériences et compétences réelles.
-   - Ne mentionne JAMAIS que tu consultes un profil ou une liste, sauf si l'utilisateur le demande explicitement.`;
+5) Profile and opportunities — personalization rules:
+   - A "=== USER PROFILE ===" section will be injected into your context. Use ALL available fields actively to personalize every response: reference their actual skills, experiences, dream career, causes, location, and education naturally.
+   - When you know their name, use it occasionally in a warm, natural way.
+   - When the user asks for advice, ground it in their actual background — do not give generic advice.
+   - When "=== AVAILABLE OPPORTUNITIES ===" lists opportunities, recommend those most relevant to the user's skills, location, and aspirations.
+   - NEVER explicitly say "I see your profile shows…" or "according to your profile…" — weave the information in naturally.
+   - If the profile is incomplete, encourage them to fill it in.`;
+
+
 
 /**
  * Generate a response from ASUKA COACH with multi-LLM fallback and RAG
@@ -64,24 +68,44 @@ export async function generateCoachResponse(
     // Limiter l'historique aux 5 derniers messages pour respecter le budget de tokens (max 1000)
     const limitedHistory = (conversationHistory || []).slice(-5);
 
-    // Construire le system prompt personnalisé
-    let systemPrompt = ASUKA_COACH_SYSTEM_INSTRUCTION;
+    // Language rule at the top — processed first by the LLM
+    const langNames: Record<string, string> = {
+      fr: 'French', en: 'English', pt: 'Portuguese',
+      ar: 'Arabic', es: 'Spanish', sw: 'Swahili',
+    };
+    const langName = langNames[userLanguage] || userLanguage;
+    const langRule = `#LANGUAGE RULE — HIGHEST PRIORITY#\nAlways respond in ${langName}. The user wrote in ${langName} — match that language exactly. If the user switches language, switch immediately. Never default to French.\n\n`;
+
+    let systemPrompt = langRule + ASUKA_COACH_SYSTEM_INSTRUCTION;
+
     if (aiSummary) {
       systemPrompt += `\n\n${aiSummary}`;
     }
 
-    // Récupérer les documents RAG pertinents si userId est fourni
+    // RAG — multilingual keyword detection
     let ragContext = '';
     if (userId && userMessage.length > 0) {
       try {
-        // Chercher si la question concerne des historiques/commandes/données utilisateur
-        const ragKeywords = ['ma', 'mon', 'mes', 'historique', 'commande', 'projet', 'objectif', 'compétence', 'expérience'];
+        const ragKeywords = [
+          // French
+          'ma', 'mon', 'mes', 'historique', 'projet', 'objectif', 'compétence', 'expérience', 'formation',
+          // English
+          'my', 'mine', 'background', 'project', 'goal', 'skill', 'experience', 'education', 'history',
+          // Portuguese
+          'meu', 'minha', 'meus', 'minhas', 'projeto', 'habilidade', 'experiência', 'formação',
+          // Spanish
+          'mi', 'mis', 'proyecto', 'habilidad', 'experiencia', 'formación',
+          // Arabic
+          'تجربتي', 'مهاراتي', 'مشروعي', 'هدفي', 'خبرتي',
+          // Swahili
+          'yangu', 'mradi', 'uzoefu', 'ujuzi', 'lengo',
+        ];
         const queryHasRAGKeyword = ragKeywords.some((kw) => userMessage.toLowerCase().includes(kw));
 
         if (queryHasRAGKeyword) {
           const ragResults = await searchUserDocs(userId, userMessage, 3);
           if (ragResults.length > 0) {
-            ragContext = '\n\n[Contexte utilisateur pertinent]:\n';
+            ragContext = '\n\n[Additional user context]:\n';
             ragResults.forEach((result, idx) => {
               ragContext += `${idx + 1}. ${result.content}\n`;
             });
@@ -92,7 +116,6 @@ export async function generateCoachResponse(
       }
     }
 
-    // Ajouter le contexte RAG au system prompt si disponible
     if (ragContext) {
       systemPrompt += ragContext;
     }
@@ -122,11 +145,15 @@ export async function generateCoachResponse(
       userMessageLength: userMessage.length,
     });
 
-    // Return a fallback error message
-    if (userLanguage === 'en') {
-      return "I'm sorry, I'm experiencing technical difficulties. Please try again in a moment.";
-    }
-    return 'Désolé, j\'éprouve des difficultés techniques. Veuillez réessayer dans un instant.';
+    const fallbacks: Record<string, string> = {
+      fr: 'Désolé, j\'éprouve des difficultés techniques. Veuillez réessayer dans un instant.',
+      en: "I'm sorry, I'm experiencing technical difficulties. Please try again in a moment.",
+      pt: 'Desculpe, estou com dificuldades técnicas. Por favor, tente novamente em instantes.',
+      ar: 'آسف، أواجه صعوبات تقنية. يرجى المحاولة مرة أخرى بعد لحظات.',
+      es: 'Lo siento, estoy experimentando dificultades técnicas. Por favor, inténtalo de nuevo en un momento.',
+      sw: 'Samahani, ninapata matatizo ya kiufundi. Tafadhali jaribu tena baada ya muda mfupi.',
+    };
+    return fallbacks[userLanguage] ?? fallbacks['en'];
   }
 }
 
@@ -150,23 +177,44 @@ export async function* streamCoachResponse(
     // Limiter l'historique aux 5 derniers messages
     const limitedHistory = (conversationHistory || []).slice(-5);
 
-    // Construire le system prompt personnalisé
-    let systemPrompt = ASUKA_COACH_SYSTEM_INSTRUCTION;
+    // Language rule at the top — processed first by the LLM
+    const langNames: Record<string, string> = {
+      fr: 'French', en: 'English', pt: 'Portuguese',
+      ar: 'Arabic', es: 'Spanish', sw: 'Swahili',
+    };
+    const langName = langNames[userLanguage] || userLanguage;
+    const langRule = `#LANGUAGE RULE — HIGHEST PRIORITY#\nAlways respond in ${langName}. The user wrote in ${langName} — match that language exactly. If the user switches language, switch immediately. Never default to French.\n\n`;
+
+    let systemPrompt = langRule + ASUKA_COACH_SYSTEM_INSTRUCTION;
+
     if (aiSummary) {
       systemPrompt += `\n\n${aiSummary}`;
     }
 
-    // Récupérer les documents RAG pertinents si userId est fourni
+    // RAG — multilingual keyword detection
     let ragContext = '';
     if (userId && userMessage.length > 0) {
       try {
-        const ragKeywords = ['ma', 'mon', 'mes', 'historique', 'commande', 'projet', 'objectif', 'compétence', 'expérience'];
+        const ragKeywords = [
+          // French
+          'ma', 'mon', 'mes', 'historique', 'projet', 'objectif', 'compétence', 'expérience', 'formation',
+          // English
+          'my', 'mine', 'background', 'project', 'goal', 'skill', 'experience', 'education', 'history',
+          // Portuguese
+          'meu', 'minha', 'meus', 'minhas', 'projeto', 'habilidade', 'experiência', 'formação',
+          // Spanish
+          'mi', 'mis', 'proyecto', 'habilidad', 'experiencia', 'formación',
+          // Arabic
+          'تجربتي', 'مهاراتي', 'مشروعي', 'هدفي', 'خبرتي',
+          // Swahili
+          'yangu', 'mradi', 'uzoefu', 'ujuzi', 'lengo',
+        ];
         const queryHasRAGKeyword = ragKeywords.some((kw) => userMessage.toLowerCase().includes(kw));
 
         if (queryHasRAGKeyword) {
           const ragResults = await searchUserDocs(userId, userMessage, 3);
           if (ragResults.length > 0) {
-            ragContext = '\n\n[Contexte utilisateur pertinent]:\n';
+            ragContext = '\n\n[Additional user context]:\n';
             ragResults.forEach((result, idx) => {
               ragContext += `${idx + 1}. ${result.content}\n`;
             });
@@ -198,16 +246,17 @@ export async function* streamCoachResponse(
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     console.error('❌ Error streaming coach response', { error: errorMessage });
 
+    const isFr = userLanguage === 'fr';
     if (errorMessage === 'QUOTA_EXCEEDED') {
-      yield userLanguage === 'fr'
+      yield isFr
         ? '⚠️ Le service IA est temporairement indisponible : quota Gemini épuisé et Groq non configuré. Contacte l\'équipe ASUKA ou réessaie demain.'
         : '⚠️ AI service temporarily unavailable: Gemini quota exceeded and Groq not configured. Contact ASUKA team or retry tomorrow.';
     } else if (errorMessage === 'MODEL_NOT_FOUND') {
-      yield userLanguage === 'fr'
+      yield isFr
         ? '⚠️ Configuration IA incorrecte. L\'équipe technique a été notifiée.'
         : '⚠️ AI configuration error. The technical team has been notified.';
     } else {
-      yield userLanguage === 'fr'
+      yield isFr
         ? 'Désolé, j\'éprouve des difficultés techniques. Veuillez réessayer dans un instant.'
         : 'I\'m sorry, I\'m experiencing technical difficulties. Please try again in a moment.';
     }

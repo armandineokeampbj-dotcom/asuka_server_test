@@ -146,23 +146,23 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
       const aiUserId = req.user?.id;
       if (!aiUserId) return res.status(401).json({ error: 'Non authentifié' });
 
-      // ── Rate limit: 1× per 7 days ──────────────────────────────────────────
+      // ── Rate limit: 1× per 30 days ─────────────────────────────────────────
       const collections = await getCollections();
       const aiUser = await collections.users.findOne({ _id: aiUserId }).lean() as any;
       if (aiUser?.lastAiInsightsAt) {
         const daysSince =
           (Date.now() - new Date(aiUser.lastAiInsightsAt).getTime()) /
           (1000 * 60 * 60 * 24);
-        if (daysSince < 7) {
+        if (daysSince < 30) {
           const nextAvailableDate = new Date(
-            new Date(aiUser.lastAiInsightsAt).getTime() + 7 * 24 * 60 * 60 * 1000
+            new Date(aiUser.lastAiInsightsAt).getTime() + 30 * 24 * 60 * 60 * 1000
           );
           return res.status(429).json({
             error: 'rate_limited',
             message:
               lang === 'fr'
-                ? 'Tu as déjà généré tes insights IA cette semaine.'
-                : 'You already generated AI insights this week.',
+                ? 'Tu as déjà généré tes insights IA ce mois-ci.'
+                : 'You already generated AI insights this month.',
             nextAvailableAt: nextAvailableDate,
           });
         }

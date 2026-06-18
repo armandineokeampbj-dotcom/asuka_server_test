@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import crypto from 'crypto';
+import crypto, { randomUUID } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { getCollections } from '../db';
 import { body, validationResult } from 'express-validator';
@@ -23,13 +23,154 @@ const router = Router();
 
 const normalizePhone = (phone: string) => phone.replace(/\s+/g, '').trim();
 
-const generateJWT = (userId: string, expiresIn: string = '7d'): string => {
+const generateJWT = (userId: string, extraPayload: Record<string, any> = {}, expiresIn: string = '7d'): string => {
   if (!env.JWT_SECRET) {
     throw new Error('JWT_SECRET not configured');
   }
   const secret: string = env.JWT_SECRET;
-  return jwt.sign({ id: userId }, secret, { expiresIn } as any);
+  return jwt.sign({ id: userId, ...extraPayload }, secret, { expiresIn } as any);
 };
+
+// ============================================================================
+// GET /api/auth/verify-email?token=xxx — vérification par lien (comptes admin)
+// ============================================================================
+router.get('/verify-email', async (req: Request, res: Response) => {
+  const { token } = req.query;
+  if (!token || typeof token !== 'string') {
+    return res.status(400).json({ error: 'Token manquant' });
+  }
+
+  try {
+    const collections = await getCollections();
+    const user = await collections.users.findOne({
+      verificationToken: token,
+    } as any);
+
+    if (!user) {
+      return res.status(400).json({ error: { code: 'TOKEN_INVALID', message: 'Lien invalide ou expiré' } });
+    }
+
+    const userDoc = user as any;
+    if (userDoc.verificationTokenExpiry && userDoc.verificationTokenExpiry < new Date()) {
+      return res.status(400).json({ error: { code: 'TOKEN_EXPIRED', message: 'Lien expiré. Contactez un administrateur pour en obtenir un nouveau.' } });
+    }
+
+    const now = new Date();
+    await collections.users.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          isVerified: true,
+          isEmailVerified: true,
+          emailVerifiedAt: now,
+          verificationToken: null,
+          verificationTokenExpiry: null,
+          updatedAt: now,
+        },
+      } as any
+    );
+
+    // Activate adminProfile if present
+    if (user.adminProfile) {
+      await (collections.adminProfiles as any).updateOne(
+        { _id: user.adminProfile },
+        { $set: { status: 'active', updatedAt: now } }
+      );
+    }
+
+    logAuthSuccess('ADMIN_EMAIL_VERIFIED', 'Admin account verified via link', user._id, { email: user.email });
+
+    return res.json({
+      success: true,
+      email: user.email,
+      role: user.role,
+      mustChangePassword: userDoc.mustChangePassword ?? false,
+    });
+  } catch (error) {
+    console.error('verify-email error:', error);
+    return sendError(res, createError('INTERNAL_ERROR'));
+  }
+});
+
+// ============================================================================
+// POST /api/auth/change-password — changement de mot de passe (première connexion)
+// ============================================================================
+router.post('/change-password', authenticate, async (req: AuthRequest, res: Response) => {
+  const { currentPassword, newPassword } = req.body;
+
+  if (!newPassword || newPassword.length < 8) {
+    return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 8 caractères' });
+  }
+
+  try {
+    const collections = await getCollections();
+    const user = await collections.users.findOne({ _id: req.user!.id });
+    if (!user) return sendError(res, createError('USER_NOT_FOUND'));
+
+    const userDoc = user as any;
+
+    // Vérifier l'ancien mot de passe seulement si ce n'est pas une première connexion forcée
+    if (!userDoc.mustChangePassword) {
+      if (!currentPassword) {
+        return res.status(400).json({ error: 'Mot de passe actuel requis' });
+      }
+      const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+      if (!valid) return res.status(400).json({ error: 'Mot de passe actuel incorrect' });
+    }
+
+    // Refuser si identique au mot de passe temporaire
+    const sameAsCurrent = await bcrypt.compare(newPassword, user.passwordHash);
+    if (sameAsCurrent) {
+      return res.status(400).json({ error: 'Le nouveau mot de passe doit être différent du mot de passe temporaire' });
+    }
+
+    await collections.users.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          passwordHash: await bcrypt.hash(newPassword, 12),
+          mustChangePassword: false,
+          updatedAt: new Date(),
+        },
+      } as any
+    );
+
+    logAuthSuccess('PASSWORD_CHANGED', 'Password changed successfully', user._id, { email: user.email });
+    res.json({ success: true, message: 'Mot de passe modifié avec succès' });
+  } catch (error) {
+    console.error('change-password error:', error);
+    return sendError(res, createError('INTERNAL_ERROR'));
+  }
+});
+
+// ============================================================================
+// PATCH /api/auth/complete-profile-flag — marque mustCompleteProfile: false + sync adminProfile
+// ============================================================================
+router.patch('/complete-profile-flag', authenticate, async (req: AuthRequest, res: Response) => {
+  const { firstName, lastName } = req.body;
+
+  try {
+    const collections = await getCollections();
+
+    await collections.users.updateOne(
+      { _id: req.user!.id },
+      { $set: { mustCompleteProfile: false, updatedAt: new Date() } } as any
+    );
+
+    // Sync adminProfile si applicable
+    if (req.user!.adminRole && (firstName || lastName)) {
+      await (collections.adminProfiles as any).updateOne(
+        { userId: req.user!.id },
+        { $set: { firstName: firstName || '', lastName: lastName || '', updatedAt: new Date() } }
+      );
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error('complete-profile-flag error:', error);
+    return sendError(res, createError('INTERNAL_ERROR'));
+  }
+});
 
 // ============================================================================
 // GET /api/auth/google - Stub for frontend OAuth redirect
@@ -91,6 +232,10 @@ router.post(
       // Vérifier si l'email existe déjà
       const existingEmail = await collections.users.findOne({ email });
       if (existingEmail) {
+        const existingRole = (existingEmail as any).role as string;
+        if (['admin_super', 'admin_b', 'collaborator_c'].includes(existingRole)) {
+          return sendError(res, createError('VALIDATION_ERROR', 'Cet email est déjà associé à un compte administrateur. Contactez votre administrateur pour accéder à la plateforme.'));
+        }
         return sendError(res, createError('EMAIL_EXISTS'));
       }
 
@@ -117,6 +262,7 @@ router.post(
         pendingBalance: 0,
         status: 'active',
         role: 'user',
+        hasUserProfile: true,
         interests: [],
         failedLoginAttempts: 0,
         emailOtpAttempts: 0,
@@ -214,32 +360,48 @@ router.get(
     try {
       const collections = await getCollections();
 
-      // Vérifier et décoder le token
+      // --- Chemin 1 : Token JWT signé (utilisateurs normaux) ---
       const validatedToken = verifyEmailValidationToken(token);
-      if (!validatedToken) {
-        logAuthError('EMAIL_VALIDATION_TOKEN_INVALID', 'Invalid or expired validation token', undefined, {});
-        return res.status(400).json({
-          error: {
-            code: 'TOKEN_INVALID',
-            message: 'Validation link is invalid or has expired',
-          },
-        });
-      }
+      if (validatedToken) {
+        const user = await collections.users.findOne({ _id: validatedToken.userId });
+        if (!user) {
+          return sendError(res, createError('USER_NOT_FOUND'));
+        }
 
-      // Récupérer l'utilisateur
-      const user = await collections.users.findOne({ _id: validatedToken.userId });
-      if (!user) {
-        return sendError(res, createError('USER_NOT_FOUND'));
-      }
+        if (user.isEmailVerified) {
+          const jwtToken = generateJWT(user._id);
+          logAuthSuccess('EMAIL_ALREADY_VERIFIED', 'User email already verified', user._id, { email: user.email });
+          return res.json({
+            success: true,
+            message: 'Email already verified',
+            token: jwtToken,
+            user: {
+              id: user._id,
+              email: user.email,
+              firstName: user.firstName,
+              lastName: user.lastName,
+              language: user.language,
+              isVerified: user.isVerified,
+              isEmailVerified: true,
+              role: user.role,
+              onboarded: user.onboarded,
+            },
+            isAdmin: false,
+          });
+        }
 
-      // Si l'email est déjà vérifié, retourner un token
-      if (user.isEmailVerified) {
+        const now = new Date();
+        await collections.users.updateOne(
+          { _id: user._id },
+          { $set: { isEmailVerified: true, emailVerifiedAt: now, isVerified: true, phoneVerifiedAt: now, updatedAt: now } }
+        );
+
         const jwtToken = generateJWT(user._id);
-        logAuthSuccess('EMAIL_ALREADY_VERIFIED', 'User email already verified', user._id, { email: user.email });
+        logAuthSuccess('EMAIL_LINK_VERIFIED', 'Email verified successfully via link', user._id, { email: user.email });
 
         return res.json({
           success: true,
-          message: 'Email already verified',
+          message: 'Email verified successfully. You are now logged in.',
           token: jwtToken,
           user: {
             id: user._id,
@@ -247,49 +409,101 @@ router.get(
             firstName: user.firstName,
             lastName: user.lastName,
             language: user.language,
-            isVerified: user.isVerified,
+            isVerified: true,
             isEmailVerified: true,
             role: user.role,
-            onboarded: user.onboarded,
+            onboarded: user.onboarded || false,
           },
+          isAdmin: false,
         });
       }
 
-      // Marquer l'email comme vérifié
+      // --- Chemin 2 : Token UUID stocké en base (comptes admin) ---
+      const adminUser = await collections.users.findOne({ verificationToken: token } as any);
+      if (!adminUser) {
+        logAuthError('EMAIL_VALIDATION_TOKEN_INVALID', 'Invalid or expired validation token', undefined, {});
+        return res.status(400).json({
+          error: { code: 'TOKEN_INVALID', message: 'Lien de validation invalide ou expiré' },
+        });
+      }
+
+      const adminDoc = adminUser as any;
+      if (adminDoc.verificationTokenExpiry && adminDoc.verificationTokenExpiry < new Date()) {
+        return res.status(400).json({
+          error: { code: 'TOKEN_EXPIRED', message: 'Lien expiré. Utilisez le formulaire ci-dessous pour en recevoir un nouveau.' },
+        });
+      }
+
+      if (adminUser.isEmailVerified) {
+        // Déjà vérifié — générer quand même un JWT pour laisser l'admin se connecter
+        const adminProfile = await (collections.adminProfiles as any).findOne({ userId: adminUser._id }).lean() as any;
+        const adminPayload: Record<string, any> = adminProfile ? {
+          adminProfileId: adminProfile._id,
+          adminRole: adminProfile.role,
+          permissions: adminProfile.permissions ?? null,
+          parentAdminId: adminProfile.parentAdminId ?? null,
+        } : {};
+        const jwtToken = generateJWT(adminUser._id, adminPayload);
+        return res.json({ success: true, message: 'Compte déjà activé', token: jwtToken, user: { id: adminUser._id, email: adminUser.email, firstName: adminUser.firstName, lastName: adminUser.lastName, language: adminUser.language, isVerified: true, isEmailVerified: true, role: adminUser.role, onboarded: false }, isAdmin: true });
+      }
+
       const now = new Date();
       await collections.users.updateOne(
-        { _id: user._id },
+        { _id: adminUser._id },
         {
           $set: {
+            isVerified: true,
             isEmailVerified: true,
             emailVerifiedAt: now,
-            isVerified: true,
-            phoneVerifiedAt: now,
+            verificationToken: null,
+            verificationTokenExpiry: null,
             updatedAt: now,
           },
-        }
+        } as any
       );
 
-      // Générer JWT token
-      const jwtToken = generateJWT(user._id);
+      // Activer l'adminProfile
+      if (adminUser.adminProfile) {
+        await (collections.adminProfiles as any).updateOne(
+          { _id: adminUser.adminProfile },
+          { $set: { status: 'active', updatedAt: now } }
+        );
+      }
 
-      logAuthSuccess('EMAIL_LINK_VERIFIED', 'Email verified successfully via link', user._id, { email: user.email });
+      // Construire le payload JWT avec les infos admin
+      const adminProfile = await (collections.adminProfiles as any).findOne({ userId: adminUser._id }).lean() as any;
+      const adminPayload: Record<string, any> = adminProfile ? {
+        adminProfileId: adminProfile._id,
+        adminRole: adminProfile.role,
+        permissions: adminProfile.permissions ?? null,
+        parentAdminId: adminProfile.parentAdminId ?? null,
+      } : {};
+
+      const flagPayload: Record<string, any> = {};
+      if (adminDoc.mustChangePassword) flagPayload.mustChangePassword = true;
+      if (adminDoc.mustCompleteProfile) flagPayload.mustCompleteProfile = true;
+
+      const adminJwt = generateJWT(adminUser._id, { ...adminPayload, ...flagPayload });
+      logAuthSuccess('ADMIN_EMAIL_VERIFIED', 'Admin account verified via link', adminUser._id, { email: adminUser.email });
 
       return res.json({
         success: true,
-        message: 'Email verified successfully. You are now logged in.',
-        token: jwtToken,
+        message: 'Compte administrateur activé avec succès',
+        token: adminJwt,
         user: {
-          id: user._id,
-          email: user.email,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          language: user.language,
+          id: adminUser._id,
+          email: adminUser.email,
+          firstName: adminUser.firstName,
+          lastName: adminUser.lastName,
+          language: adminUser.language,
           isVerified: true,
           isEmailVerified: true,
-          role: user.role,
-          onboarded: user.onboarded || false,
+          role: adminUser.role,
+          onboarded: false,
+          mustChangePassword: adminDoc.mustChangePassword ?? false,
+          mustCompleteProfile: adminDoc.mustCompleteProfile ?? false,
         },
+        isAdmin: true,
       });
     } catch (error) {
       logAuthError('EMAIL_VALIDATION_FAILED', 'Unexpected error during email validation', undefined, {
@@ -405,6 +619,66 @@ router.post(
     }
   }
 );
+
+// ============================================================================
+// POST /api/auth/resend-verification — Renvoyer un lien de vérification (admin ou user)
+// ============================================================================
+router.post('/resend-verification', async (req: Request, res: Response) => {
+  const { email } = req.body;
+  if (!email || typeof email !== 'string') {
+    return res.status(400).json({ error: 'Email requis' });
+  }
+
+  try {
+    const collections = await getCollections();
+    const user = await collections.users.findOne({ email: email.toLowerCase().trim() });
+
+    // Toujours retourner le même message (sécurité — ne pas révéler si l'email existe)
+    const safeResponse = { message: 'Si cet email est enregistré et non vérifié, un nouveau lien a été envoyé.' };
+
+    if (!user || user.isEmailVerified) {
+      return res.json(safeResponse);
+    }
+
+    const userDoc = user as any;
+    const isAdmin = ['admin_super', 'admin_b', 'collaborator_c'].includes(String(user.role));
+
+    if (isAdmin) {
+      // Comptes admin : nouveau UUID stocké en base
+      const newToken = randomUUID();
+      const newExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+      await collections.users.updateOne(
+        { _id: user._id },
+        { $set: { verificationToken: newToken, verificationTokenExpiry: newExpiry, updatedAt: new Date() } } as any
+      );
+
+      const verificationUrl = `${env.FRONTEND_URL || 'http://localhost:5173'}/auth/validate-email?token=${newToken}&role=admin`;
+      await sendValidationEmail({
+        email: user.email,
+        validationLink: verificationUrl,
+        firstName: userDoc.firstName || 'Admin',
+        language: userDoc.language || 'fr',
+      });
+    } else {
+      // Utilisateurs normaux : nouveau token JWT via le service existant
+      const { generateValidationLink } = await import('../services/email-validation-token');
+      const { link: validationLink } = generateValidationLink(user._id, user.email);
+      await sendValidationEmail({
+        email: user.email,
+        validationLink,
+        firstName: userDoc.firstName || '',
+        language: userDoc.language || 'fr',
+      });
+    }
+
+    logAuthSuccess('RESEND_VERIFICATION', 'Verification email resent', user._id, { email: user.email, isAdmin });
+    return res.json(safeResponse);
+  } catch (error) {
+    console.error('resend-verification error:', error);
+    return sendError(res, createError('INTERNAL_ERROR'));
+  }
+});
 
 // ============================================================================
 // POST /api/auth/resend-otp - Envoyer un nouveau code OTP par email
@@ -525,7 +799,30 @@ router.post(
         });
       }
 
-      const token = generateJWT(user._id);
+      // Include admin fields in JWT for admins (avoids extra DB query on each request)
+      let adminPayload: Record<string, any> = {};
+      const userRoleStr = (user as any).role as string;
+      if (['admin_super', 'admin_b', 'collaborator_c'].includes(userRoleStr)) {
+        const adminProfile = await (collections.adminProfiles as any).findOne({ userId: user._id }).lean() as any;
+        if (adminProfile) {
+          if (adminProfile.status === 'blocked') {
+            return sendError(res, createError('ACCOUNT_SUSPENDED', 'Ce compte administrateur a été bloqué. Contactez votre administrateur.'));
+          }
+          adminPayload = {
+            adminProfileId: adminProfile._id,
+            adminRole: adminProfile.role,
+            permissions: adminProfile.permissions ?? null,
+            parentAdminId: adminProfile.parentAdminId ?? null,
+          };
+        }
+      }
+
+      const userDoc = user as any;
+      const flagPayload: Record<string, any> = {};
+      if (userDoc.mustChangePassword) flagPayload.mustChangePassword = true;
+      if (userDoc.mustCompleteProfile) flagPayload.mustCompleteProfile = true;
+
+      const token = generateJWT(user._id, { ...adminPayload, ...flagPayload });
       await collections.users.updateOne(
         { _id: user._id },
         {
@@ -552,6 +849,9 @@ router.post(
           isEmailVerified: user.isEmailVerified,
           role: user.role,
           onboarded: user.onboarded || false,
+          mustChangePassword: userDoc.mustChangePassword ?? false,
+          mustCompleteProfile: userDoc.mustCompleteProfile ?? false,
+          hasUserProfile: userDoc.hasUserProfile ?? (user.role === 'user'),
         },
       });
     } catch (error) {
@@ -563,6 +863,36 @@ router.post(
     }
   }
 );
+
+// ============================================================================
+// POST /api/auth/activate-user-profile
+// Permet à un compte admin d'activer un profil utilisateur sur la plateforme
+// ============================================================================
+router.post('/activate-user-profile', authenticate, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) return sendError(res, createError('UNAUTHORIZED'));
+
+    const collections = await getCollections();
+    const user = await collections.users.findOne({ _id: req.user.id });
+    if (!user) return sendError(res, createError('USER_NOT_FOUND'));
+
+    const userDoc = user as any;
+    if (userDoc.hasUserProfile) {
+      return res.status(409).json({ error: { code: 'ALREADY_ACTIVATED', message: 'Un profil utilisateur est déjà activé pour ce compte.' } });
+    }
+
+    if (!user.isEmailVerified) {
+      return res.status(403).json({ error: { code: 'EMAIL_NOT_VERIFIED', message: 'Vous devez vérifier votre email avant d\'activer un profil utilisateur.' } });
+    }
+
+    await collections.users.updateOne({ _id: user._id }, { $set: { hasUserProfile: true, updatedAt: new Date() } });
+
+    return res.json({ success: true, message: 'Profil utilisateur activé avec succès.' });
+  } catch (error) {
+    console.error('Activate user profile error:', error);
+    return sendError(res, createError('INTERNAL_ERROR'));
+  }
+});
 
 // ============================================================================
 // GET /api/auth/me - Obtenir l'utilisateur actuellement authentifié
@@ -579,6 +909,7 @@ router.get('/me', authenticate, async (req: AuthRequest, res: Response) => {
       return sendError(res, createError('USER_NOT_FOUND'));
     }
 
+    const meDoc = user as any;
     return res.json({
       success: true,
       user: {
@@ -591,6 +922,9 @@ router.get('/me', authenticate, async (req: AuthRequest, res: Response) => {
         isEmailVerified: user.isEmailVerified,
         role: user.role,
         onboarded: user.onboarded || false,
+        mustChangePassword: meDoc.mustChangePassword ?? false,
+        mustCompleteProfile: meDoc.mustCompleteProfile ?? false,
+        hasUserProfile: meDoc.hasUserProfile ?? (user.role === 'user'),
       },
     });
   } catch (error) {

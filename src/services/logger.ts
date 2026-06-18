@@ -58,7 +58,9 @@ export type AuthEventType =
   | 'PASSWORD_RESET_FAILED'
   | 'FORGOT_PASSWORD_ERROR'
   | 'RESET_LINK_INVALID'
-  | 'PASSWORD_RESET_EMAIL_SEND_FAILED';
+  | 'PASSWORD_RESET_EMAIL_SEND_FAILED'
+  | 'ADMIN_EMAIL_VERIFIED'
+  | 'RESEND_VERIFICATION';
 
 export interface AuthLog {
   timestamp: string;

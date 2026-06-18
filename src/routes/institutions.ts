@@ -1,25 +1,29 @@
 import { Router, Response } from "express";
+import { randomUUID } from "crypto";
 import { getCollections } from "../db";
 import { authenticate, AuthRequest } from "../middleware/auth";
-import { requireAdmin } from "../middleware/admin";
-import { ObjectId } from "mongodb";
+import { requireAnyAdmin, requireEditor } from "../middleware/admin-roles";
 
 const router = Router();
 
 // GET /api/institutions - List all institutions
-router.get('/', authenticate, requireAdmin, async (req: AuthRequest, res: Response) => {
+router.get('/', authenticate, requireAnyAdmin, async (req: AuthRequest, res: Response) => {
   try {
     const collections = await getCollections();
     const institutions = await collections.institutions
       .find({})
       .sort({ createdAt: -1 })
       .lean();
-    
+
     res.json({
       institutions: (institutions || []).map((inst: any) => ({
-        id: inst._id,
+        _id: inst._id,
         name: inst.name,
-        verified: inst.verified,
+        description: inst.description || '',
+        website: inst.website || null,
+        country: inst.country || null,
+        type: inst.type || 'other',
+        verified: inst.verified ?? false,
         createdAt: inst.createdAt,
       })),
     });
@@ -30,45 +34,51 @@ router.get('/', authenticate, requireAdmin, async (req: AuthRequest, res: Respon
 });
 
 // POST /api/institutions - Create institution
-router.post('/', authenticate, requireAdmin, async (req: AuthRequest, res: Response) => {
-  try {
-    const { name } = req.body;
-    if (!name) return res.status(400).json({ error: 'Name required' });
+router.post('/', authenticate, requireAnyAdmin, requireEditor, async (req: AuthRequest, res: Response) => {
+  const { name, description, website, country, type } = req.body;
+  if (!name) return res.status(400).json({ error: 'Name is required' });
 
+  try {
     const collections = await getCollections();
-    const result = await (collections.institutions.create({
+    const inst = await collections.institutions.create({
+      _id: randomUUID(),
       name,
+      description: description || '',
+      website: website || null,
+      country: country || null,
+      type: type || 'other',
       verified: false,
       createdAt: new Date(),
-    }) as any);
+      updatedAt: new Date(),
+    } as any);
 
     res.status(201).json({
-      id: result._id,
-      name: result.name,
-      verified: result.verified,
-      createdAt: result.createdAt,
+      _id: (inst as any)._id,
+      name: (inst as any).name,
+      description: (inst as any).description,
+      website: (inst as any).website,
+      country: (inst as any).country,
+      type: (inst as any).type,
+      verified: (inst as any).verified,
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error.code === 11000) return res.status(409).json({ error: 'Institution already exists' });
     console.error('Create institution error:', error);
     res.status(500).json({ error: 'Failed to create institution' });
   }
 });
 
-// PUT /api/institutions/:id/verify - Toggle verification
-router.put('/:id/verify', authenticate, requireAdmin, async (req: AuthRequest, res: Response) => {
+// PUT /api/institutions/:id/verify - Set institution as verified
+router.put('/:id/verify', authenticate, requireAnyAdmin, requireEditor, async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
   try {
-    const { id } = req.params;
     const collections = await getCollections();
-    
-    const inst = await collections.institutions.findOne({ _id: new ObjectId(id) });
-    if (!inst) return res.status(404).json({ error: 'Institution not found' });
-
     const result = await collections.institutions.updateOne(
-      { _id: new ObjectId(id) },
-      { $set: { verified: !inst.verified } }
+      { _id: id },
+      { $set: { verified: true, updatedAt: new Date() } }
     );
-
-    res.json({ verified: !inst.verified });
+    if (result.matchedCount === 0) return res.status(404).json({ error: 'Institution not found' });
+    res.json({ verified: true });
   } catch (error) {
     console.error('Verify institution error:', error);
     res.status(500).json({ error: 'Failed to verify institution' });
@@ -76,14 +86,12 @@ router.put('/:id/verify', authenticate, requireAdmin, async (req: AuthRequest, r
 });
 
 // DELETE /api/institutions/:id - Delete institution
-router.delete('/:id', authenticate, requireAdmin, async (req: AuthRequest, res: Response) => {
+router.delete('/:id', authenticate, requireAnyAdmin, requireEditor, async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
   try {
-    const { id } = req.params;
     const collections = await getCollections();
-    
-    const result = await collections.institutions.deleteOne({ _id: new ObjectId(id) });
+    const result = await collections.institutions.deleteOne({ _id: id });
     if (result.deletedCount === 0) return res.status(404).json({ error: 'Institution not found' });
-
     res.json({ success: true });
   } catch (error) {
     console.error('Delete institution error:', error);

@@ -8,7 +8,8 @@
   country: string;
   language: 'fr' | 'en';
   passwordHash: string;
-  role: 'user' | 'admin';
+  role: 'user' | 'admin_super' | 'admin_b' | 'collaborator_c';
+  adminProfile?: string | null;
   interests: string[];
   xp: number;
   level: number;
@@ -102,6 +103,13 @@
   // Password Reset
   passwordResetToken?: string | null;
   passwordResetExpiresAt?: Date | null;
+
+  // First-login flags (admin accounts created via script or admin-team route)
+  mustChangePassword?: boolean;
+  mustCompleteProfile?: boolean;
+  hasUserProfile?: boolean;
+  verificationToken?: string | null;
+  verificationTokenExpiry?: Date | null;
   
   // Wallet/Finance
   balance: number;
@@ -119,19 +127,34 @@
 }
 
 export interface SurveyQuestion {
-  id: string;
-  text: string;
+  id?: string;
+  text?: string;
+  text_fr?: string;
+  text_en?: string;
   options: string[];
 }
 
 export interface SurveyDoc {
   _id: string;
-  title: string;
-  description: string;
-  reward: number;
+  title?: string;
+  description?: string;
+  reward?: number;
   questions: SurveyQuestion[];
-  isActive: boolean;
-  createdBy: string;
+  isActive?: boolean;
+  // Multilingual admin fields
+  title_fr?: string | null;
+  title_en?: string | null;
+  description_fr?: string | null;
+  description_en?: string | null;
+  reward_xp?: number | null;
+  active?: boolean;
+  // Access & collection rules
+  is_public?: boolean;
+  is_anonymous?: boolean;
+  age_min?: number | null;
+  age_max?: number | null;
+  gender_restriction?: 'male' | 'female' | null;
+  createdBy?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -143,6 +166,18 @@ export interface SurveyResponseDoc {
   userId: string;
   answers: Record<string, any>;
   reward: number;
+  ip_hash?: string | null;
+  respondent_name?: string | null;
+  respondent_firstname?: string | null;
+  respondent_email?: string | null;
+  respondent_phone?: string | null;
+  // Pulse batch fields
+  pulse_id?: string | null;
+  question_id?: string | null;
+  option_id?: string | null;
+  // Version tracking: survey's updatedAt at the time of response
+  survey_updated_at?: Date | null;
+  updatedAt?: Date | null;
   createdAt: Date;
 }
 
@@ -171,16 +206,27 @@ export interface ReportDoc {
 
 export interface OpportunityDoc {
   _id: string;
-  title: string;
-  organization: string;
-  type: 'Job' | 'Internship' | 'Training' | 'Fellowship';
-  location: string;
-  remote: boolean;
-  deadline: string;
-  description: string;
-  requirements: string[];
-  benefits: string[];
-  tags: string[];
+  title?: string;
+  title_fr?: string;
+  title_en?: string;
+  organization?: string;
+  type?: string;
+  location?: string;
+  remote?: boolean;
+  deadline?: string;
+  description?: string;
+  description_fr?: string;
+  description_en?: string;
+  link?: string;
+  emoji?: string;
+  skills?: string[];
+  country?: string;
+  languages?: string[];
+  requirements?: string[];
+  benefits?: string[];
+  tags?: string[];
+  status?: 'pending' | 'approved' | 'rejected';
+  views_count?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -286,6 +332,10 @@ export interface XpEventDoc {
 export interface InstitutionDoc {
   _id: string;
   name: string;
+  description?: string;
+  website?: string | null;
+  country?: string | null;
+  type?: string;
   verified: boolean;
   createdAt: Date;
   updatedAt?: Date;

@@ -16,6 +16,10 @@ import {
   badgeSchema,
   xpEventSchema,
   institutionSchema,
+  adminProfileSchema,
+  adminActionLogSchema,
+  badgeCatalogSchema,
+  rewardsLedgerSchema,
 } from './schema';
 import type {
   UserDoc,
@@ -72,6 +76,10 @@ export const PortfolioModel = mongoose.model<PortfolioDoc>('Portfolio', portfoli
 export const BadgeModel = mongoose.model<BadgeDoc>('Badge', badgeSchema, 'badges');
 export const XpEventModel = mongoose.model<XpEventDoc>('XpEvent', xpEventSchema, 'xp_events');
 export const InstitutionModel = mongoose.model<InstitutionDoc>('Institution', institutionSchema, 'institutions');
+export const AdminProfileModel = mongoose.model('AdminProfile', adminProfileSchema, 'admin_profiles');
+export const AdminActionLogModel = mongoose.model('AdminActionLog', adminActionLogSchema, 'admin_action_logs');
+export const BadgeCatalogModel = mongoose.model('BadgeCatalog', badgeCatalogSchema, 'badge_catalog');
+export const RewardsLedgerModel = mongoose.model('RewardsLedger', rewardsLedgerSchema, 'rewards_ledger');
 
 // Aliases
 export const User = UserModel;
@@ -89,6 +97,10 @@ export const Portfolio = PortfolioModel;
 export const Badge = BadgeModel;
 export const XpEvent = XpEventModel;
 export const Institution = InstitutionModel;
+export const AdminProfile = AdminProfileModel;
+export const AdminActionLog = AdminActionLogModel;
+export const BadgeCatalog = BadgeCatalogModel;
+export const RewardsLedger = RewardsLedgerModel;
 
 let isConnected = false;
 
@@ -231,6 +243,10 @@ interface Collections {
   badges: typeof BadgeModel;
   xpEvents: typeof XpEventModel;
   institutions: typeof InstitutionModel;
+  adminProfiles: typeof AdminProfileModel;
+  adminActionLogs: typeof AdminActionLogModel;
+  badgeCatalog: typeof BadgeCatalogModel;
+  rewardsLedger: typeof RewardsLedgerModel;
 }
 
 export async function getCollections(): Promise<Collections> {
@@ -252,6 +268,10 @@ export async function getCollections(): Promise<Collections> {
     badges: BadgeModel,
     xpEvents: XpEventModel,
     institutions: InstitutionModel,
+    adminProfiles: AdminProfileModel,
+    adminActionLogs: AdminActionLogModel,
+    badgeCatalog: BadgeCatalogModel,
+    rewardsLedger: RewardsLedgerModel,
   };
 }
 

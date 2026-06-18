@@ -79,6 +79,8 @@ router.post('/:id/responses', authenticate, [
       userId: req.user!.id,
       option_id,
       comment: comment || null,
+      answers: { q1: option_id },
+      reward: survey.reward ?? 0,
       createdAt: new Date(),
     };
 
@@ -134,6 +136,8 @@ router.post('/:id/responses/batch', authenticate, [
       pulse_id: pulseId,
       question_id: resp.question_id || null,
       option_id: resp.option_id,
+      answers: { [resp.question_id || 'q1']: resp.option_id },
+      reward: survey.reward ?? 0,
       createdAt: new Date(),
     }));
 

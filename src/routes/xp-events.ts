@@ -20,7 +20,7 @@ router.post(
     }
 
     const { user_id, amount, reason, metadata } = req.body;
-    if (req.user?.id !== user_id && req.user?.role !== 'admin') {
+    if (req.user?.id !== user_id && !req.user?.role?.startsWith('admin')) {
       return res.status(403).json({ error: 'Forbidden' });
     }
 

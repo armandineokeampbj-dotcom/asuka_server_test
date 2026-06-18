@@ -4,7 +4,7 @@ import { UserDoc, SurveyDoc, SurveyResponseDoc, TransactionDoc, ReportDoc, Oppor
 
 // User Schema
 export const userSchema = new mongoose.Schema<UserDoc>({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   phone: { type: String, trim: true, default: null },
   email: { type: String, unique: true, required: true, lowercase: true, trim: true, index: true }, // Only email is unique
   firstName: { type: String, required: true },
@@ -13,7 +13,8 @@ export const userSchema = new mongoose.Schema<UserDoc>({
   country: { type: String, required: true },
   language: { type: String, enum: ['fr', 'en'], required: true },
   passwordHash: { type: String, required: true },
-  role: { type: String, enum: ['user', 'admin'], default: 'user' },
+  role: { type: String, enum: ['user', 'admin_super', 'admin_b', 'collaborator_c'], default: 'user' },
+  adminProfile: { type: String, ref: 'AdminProfile', default: null }, // ref vers AdminProfile si admin/collaborateur
   interests: { type: [String], default: [] },
   xp: { type: Number, default: 0 },
   level: { type: Number, default: 1 },
@@ -125,6 +126,15 @@ export const userSchema = new mongoose.Schema<UserDoc>({
   lastProfileImportAt: { type: Date, default: null },
   lastAiInsightsAt: { type: Date, default: null },
 
+  // First-login flags (admin accounts created via script)
+  mustChangePassword: { type: Boolean, default: false },
+  mustCompleteProfile: { type: Boolean, default: false },
+  hasUserProfile: { type: Boolean, default: false },
+
+  // Link-based email verification (used for admin account creation)
+  verificationToken: { type: String, default: null },
+  verificationTokenExpiry: { type: Date, default: null },
+
   // Security & Tracking
   lastLoginAt: { type: Date, default: null },
   lastActivityAt: { type: Date, default: null },
@@ -137,35 +147,60 @@ export const userSchema = new mongoose.Schema<UserDoc>({
 
 // Survey Schema
 export const surveySchema = new mongoose.Schema<SurveyDoc>({
-  _id: { type: String, default: randomUUID },
-  title: { type: String, required: true },
-  description: { type: String, required: true },
-  reward: { type: Number, required: true, min: 0 },
+  _id: { type: String, default: () => randomUUID() },
+  title: { type: String, default: '' },
+  description: { type: String, default: '' },
+  reward: { type: Number, default: 0, min: 0 },
   questions: [{
     id: String,
     text: String,
+    text_fr: String,
+    text_en: String,
     options: [String],
   }],
   isActive: { type: Boolean, default: true },
-  createdBy: { type: String, required: true },
+  // Multilingual admin fields
+  title_fr: { type: String, default: null },
+  title_en: { type: String, default: null },
+  description_fr: { type: String, default: null },
+  description_en: { type: String, default: null },
+  reward_xp: { type: Number, default: null },
+  active: { type: Boolean, default: true },
+  // Access & collection rules
+  is_public: { type: Boolean, default: true },
+  is_anonymous: { type: Boolean, default: true },
+  age_min: { type: Number, default: null },
+  age_max: { type: Number, default: null },
+  gender_restriction: { type: String, enum: ['male', 'female', null], default: null },
+  createdBy: { type: String, default: '' },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
 });
 
 // Survey Response Schema
 export const surveyResponseSchema = new mongoose.Schema<SurveyResponseDoc>({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   surveyId: { type: String, required: true },
   surveyTitle: { type: String },
-  userId: { type: String, required: true },
+  userId: { type: String, default: null },
   answers: { type: mongoose.Schema.Types.Mixed, required: true },
-  reward: { type: Number, required: true },
+  reward: { type: Number, default: 0 },
+  ip_hash: { type: String, default: null },
+  respondent_name: { type: String, default: null },
+  respondent_firstname: { type: String, default: null },
+  respondent_email: { type: String, default: null },
+  respondent_phone: { type: String, default: null },
+  pulse_id: { type: String, default: null },
+  question_id: { type: String, default: null },
+  option_id: { type: String, default: null },
+  survey_updated_at: { type: Date, default: null },
+  updatedAt: { type: Date, default: null },
   createdAt: { type: Date, default: Date.now },
 });
 
 // Transaction Schema
 export const transactionSchema = new mongoose.Schema<TransactionDoc>({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   userId: { type: String, required: true },
   type: { type: String, enum: ['reward', 'withdraw'], required: true },
   label: { type: String, required: true },
@@ -175,7 +210,7 @@ export const transactionSchema = new mongoose.Schema<TransactionDoc>({
 
 // Report Schema
 export const reportSchema = new mongoose.Schema<ReportDoc>({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   title: { type: String, required: true },
   reportedBy: { type: String, required: true },
   category: { type: String, enum: ['security', 'conflict', 'community'], required: true },
@@ -189,24 +224,35 @@ export const reportSchema = new mongoose.Schema<ReportDoc>({
 
 // Opportunity Schema
 export const opportunitySchema = new mongoose.Schema<OpportunityDoc>({
-  _id: { type: String, default: randomUUID },
-  title: { type: String, required: true },
-  organization: { type: String, required: true },
-  type: { type: String, enum: ['Job', 'Internship', 'Training', 'Fellowship'], required: true },
-  location: { type: String, required: true },
+  _id: { type: String, default: () => randomUUID() },
+  title: { type: String, default: '' },
+  title_fr: { type: String, default: '' },
+  title_en: { type: String, default: '' },
+  organization: { type: String, default: '' },
+  type: { type: String, default: 'other' },
+  location: { type: String, default: '' },
   remote: { type: Boolean, default: false },
-  deadline: { type: String, required: true },
-  description: { type: String, required: true },
-  requirements: { type: [String], required: true },
-  benefits: { type: [String], required: true },
-  tags: { type: [String], required: true },
+  deadline: { type: String, default: '' },
+  description: { type: String, default: '' },
+  description_fr: { type: String, default: '' },
+  description_en: { type: String, default: '' },
+  link: { type: String, default: '' },
+  emoji: { type: String, default: '' },
+  skills: { type: [String], default: [] },
+  country: { type: String, default: '' },
+  languages: { type: [String], default: [] },
+  requirements: { type: [String], default: [] },
+  benefits: { type: [String], default: [] },
+  tags: { type: [String], default: [] },
+  status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+  views_count: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
 });
 
 // Opportunity Interaction Schema
 export const opportunityInteractionSchema = new mongoose.Schema<OpportunityInteractionDoc>({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   userId: { type: String, required: true },
   opportunityId: { type: String, required: true },
   status: { type: String, enum: ['viewed', 'saved', 'applied'], required: true },
@@ -215,7 +261,7 @@ export const opportunityInteractionSchema = new mongoose.Schema<OpportunityInter
 
 // Education Schema
 export const educationSchema = new mongoose.Schema({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   userId: { type: String, required: true, index: true },
   school: { type: String, required: true },
   field: { type: String, required: true },
@@ -231,7 +277,7 @@ export const educationSchema = new mongoose.Schema({
 
 // Certification Schema
 export const certificationSchema = new mongoose.Schema({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   userId: { type: String, required: true, index: true },
   title: { type: String, required: true },
   issuer: { type: String, required: true },
@@ -245,7 +291,7 @@ export const certificationSchema = new mongoose.Schema({
 
 // Experience Schema
 export const experienceSchema = new mongoose.Schema({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   userId: { type: String, required: true, index: true },
   company: { type: String, required: true },
   title: { type: String, required: true },
@@ -263,7 +309,7 @@ export const experienceSchema = new mongoose.Schema({
 
 // Skill Schema
 export const skillSchema = new mongoose.Schema({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   userId: { type: String, required: true, index: true },
   name: { type: String, required: true },
   category: { type: String, default: 'other' },
@@ -275,7 +321,7 @@ export const skillSchema = new mongoose.Schema({
 
 // Portfolio Item Schema
 export const portfolioSchema = new mongoose.Schema({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   userId: { type: String, required: true, index: true },
   title: { type: String, required: true },
   description: { type: String, default: '' },
@@ -289,7 +335,7 @@ export const portfolioSchema = new mongoose.Schema({
 
 // Badge Schema
 export const badgeSchema = new mongoose.Schema({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   userId: { type: String, required: true, index: true },
   badgeId: { type: String, required: true },
   name_fr: { type: String, required: true },
@@ -301,7 +347,7 @@ export const badgeSchema = new mongoose.Schema({
 
 // XP Event Schema
 export const xpEventSchema = new mongoose.Schema({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   userId: { type: String, required: true, index: true },
   type: { type: String, required: true },
   amount: { type: Number, required: true },
@@ -312,9 +358,86 @@ export const xpEventSchema = new mongoose.Schema({
 
 // Institution Schema
 export const institutionSchema = new mongoose.Schema({
-  _id: { type: String, default: randomUUID },
+  _id: { type: String, default: () => randomUUID() },
   name: { type: String, required: true, unique: true, index: true },
+  description: { type: String, default: '' },
+  website: { type: String, default: null },
+  country: { type: String, default: null },
+  type: { type: String, enum: ['university', 'school', 'ngo', 'company', 'government', 'research', 'other'], default: 'other' },
   verified: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
+});
+
+// ─── Admin Profile Schema ────────────────────────────────────────────────────
+export const adminProfileSchema = new mongoose.Schema({
+  _id: { type: String, default: () => randomUUID() },
+  userId: { type: String, required: true, unique: true, ref: 'User', index: true },
+  email: { type: String, required: true },
+  firstName: { type: String, default: '' },
+  lastName: { type: String, default: '' },
+  role: {
+    type: String,
+    enum: ['super_admin', 'admin_b', 'collaborator_c'],
+    required: true,
+  },
+
+  // Hiérarchie (pour collaborator_c uniquement)
+  parentAdminId: { type: String, ref: 'AdminProfile', default: null }, // admin B responsable
+  createdBy: { type: String, ref: 'AdminProfile', default: null },     // qui a créé ce profil
+
+  // Droits (null = pleins droits pour super_admin et admin_b)
+  permissions: {
+    type: String,
+    enum: ['editor', 'reader', null],
+    default: null,
+  },
+
+  status: { type: String, enum: ['active', 'blocked', 'pending'], default: 'active' },
+
+  lastLoginAt: { type: Date, default: null },
+  lastLoginIp: { type: String, default: null },
+
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now },
+});
+
+// ─── Badge Catalog Schema (admin-managed badge types) ───────────────────────
+export const badgeCatalogSchema = new mongoose.Schema({
+  _id: { type: String, default: () => randomUUID() },
+  name_fr: { type: String, required: true },
+  name_en: { type: String, required: true },
+  description_fr: { type: String, default: '' },
+  description_en: { type: String, default: '' },
+  icon: { type: String, default: null },
+  xp_required: { type: Number, default: 0 },
+  category: { type: String, enum: ['achievement', 'milestone', 'skill', 'community', 'special'], default: 'achievement' },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now },
+});
+
+// ─── Rewards Ledger Schema (monetary rewards, separate from XP transactions) ──
+export const rewardsLedgerSchema = new mongoose.Schema({
+  _id: { type: String, default: () => randomUUID() },
+  userId: { type: String, required: true, ref: 'User', index: true },
+  amount: { type: Number, required: true },
+  currency: { type: String, default: 'XOF' },
+  type: { type: String, enum: ['prize', 'bonus', 'grant', 'compensation'], default: 'prize' },
+  reason: { type: String, default: '' },
+  status: { type: String, enum: ['pending', 'paid', 'cancelled'], default: 'pending' },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now },
+});
+
+// ─── Admin Action Log Schema ─────────────────────────────────────────────────
+export const adminActionLogSchema = new mongoose.Schema({
+  _id: { type: String, default: () => randomUUID() },
+  adminId: { type: String, required: true, ref: 'AdminProfile', index: true },
+  adminRole: { type: String, required: true },
+  action: { type: String, required: true },        // ex: "create_user", "block_admin_b"
+  targetType: { type: String, default: null },     // ex: "user", "admin_b", "opportunity"
+  targetId: { type: String, default: null },
+  details: { type: mongoose.Schema.Types.Mixed, default: {} },
+  ip: { type: String, default: null },
+  createdAt: { type: Date, default: Date.now, index: true },
 });

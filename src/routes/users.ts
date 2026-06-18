@@ -105,7 +105,7 @@ router.post(
       return res.status(400).json({ errors: errors.array() });
     }
 
-    if (req.user?.id !== req.params.id && req.user?.role !== 'admin') {
+    if (req.user?.id !== req.params.id && !req.user?.role?.startsWith('admin')) {
       return res.status(403).json({ error: 'Forbidden' });
     }
 

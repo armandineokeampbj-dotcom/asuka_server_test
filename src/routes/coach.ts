@@ -15,53 +15,68 @@ function midnight(): Date {
 
 function buildProfileContext(user: any, education: any[], experiences: any[], skills: any[], certifications: any[], lang: string): string {
   const name = user.preferred_name || user.full_name || [user.firstName, user.lastName].filter(Boolean).join(' ') || 'N/A';
-  const location = [user.city, user.residence_country || user.country].filter(Boolean).join(', ') || 'Non renseignée';
+  const location = [user.city, user.residence_country || user.country].filter(Boolean).join(', ') || 'Not provided';
   const level = Math.floor((user.xp ?? 0) / 500) + 1;
 
   const eduLines = education.length === 0
-    ? 'Aucune formation renseignée.'
+    ? 'None listed.'
     : education.map((e: any) =>
-        `- ${[e.degree, e.field].filter(Boolean).join(' ')} — ${e.school || e.institution || ''} (${e.country || ''}) : ${e.startDate ? new Date(e.startDate).getFullYear() : '?'} → ${e.currentlyStudying ? 'en cours' : (e.endDate ? new Date(e.endDate).getFullYear() : '?')}`
+        `- ${[e.degree, e.field].filter(Boolean).join(' ')} — ${e.school || e.institution || ''} (${e.country || ''}) : ${e.startDate ? new Date(e.startDate).getFullYear() : '?'} → ${e.currentlyStudying ? 'ongoing' : (e.endDate ? new Date(e.endDate).getFullYear() : '?')}${e.description ? ' | ' + e.description : ''}`
       ).join('\n');
 
   const expLines = experiences.length === 0
-    ? 'Aucune expérience renseignée.'
-    : experiences.map((e: any) =>
-        `- ${e.role} @ ${e.organization || e.company || 'N/A'} (${e.kind || e.type || 'job'}) : ${e.startDate ? new Date(e.startDate).getFullYear() : '?'} → ${(e.isCurrent || e.is_current) ? 'présent' : (e.endDate || e.end_date ? new Date(e.endDate || e.end_date).getFullYear() : '?')}${e.description ? '\n  ' + e.description : ''}`
-      ).join('\n');
+    ? 'None listed.'
+    : experiences.map((e: any) => {
+        const role = e.role || e.title || 'N/A';
+        const org = e.organization || e.company || '';
+        const isCurrent = e.isCurrent || e.is_current || e.currentlyWorking || false;
+        const end = isCurrent ? 'present' : (e.endDate || e.end_date ? new Date(e.endDate || e.end_date).getFullYear() : '?');
+        return `- ${role}${org ? ' @ ' + org : ''} (${e.kind || e.type || 'job'}) : ${e.startDate ? new Date(e.startDate).getFullYear() : '?'} → ${end}${e.impact ? ' | Impact: ' + e.impact : ''}${e.description ? '\n  ' + e.description : ''}`;
+      }).join('\n');
 
   const skillsByCategory = skills.reduce((acc: Record<string, string[]>, s: any) => {
-    const cat = s.category || 'Général';
-    (acc[cat] = acc[cat] || []).push(s.name);
+    const cat = s.category || 'General';
+    (acc[cat] = acc[cat] || []).push(`${s.name}${s.level ? ' (lvl ' + s.level + ')' : ''}`);
     return acc;
   }, {});
   const skillLines = skills.length === 0
-    ? 'Aucune compétence renseignée.'
-    : Object.entries(skillsByCategory).map(([cat, names]) => `${cat}: ${(names as string[]).join(', ')}`).join(' | ');
+    ? 'None listed.'
+    : Object.entries(skillsByCategory).map(([cat, names]) => `${cat}: ${(names as string[]).join(', ')}`).join('\n');
 
   const certLines = certifications.length === 0
-    ? 'Aucune.'
+    ? 'None.'
     : certifications.map((c: any) =>
-        `- ${c.title || c.name} (${c.issuer || ''}, ${c.issueDate || c.issue_date ? new Date(c.issueDate || c.issue_date).getFullYear() : '?'})`
+        `- ${c.title || c.name}${c.issuer ? ' — ' + c.issuer : ''} (${c.issueDate || c.issue_date ? new Date(c.issueDate || c.issue_date).getFullYear() : '?'})`
       ).join('\n');
 
-  return `=== PROFIL DE L'UTILISATEUR ===
-Nom : ${name}
-Pays/Ville : ${location}
-Bio : ${user.bio || 'Non renseignée'}
-Carrière visée : ${user.dream_career || 'Non renseignée'}
-Industries d'intérêt : ${(user.industries || []).join(', ') || 'Non renseignées'}
-Causes soutenues : ${(user.causes || []).join(', ') || 'Non renseignées'}
-Langues parlées : ${(user.languages_spoken || []).join(', ') || 'Non renseignées'}
-Niveau XP : ${user.xp ?? 0} XP (Niveau ${level})
+  const socialLinks = user.social_links ?? {};
+  const links = [
+    socialLinks.linkedin  && `LinkedIn: ${socialLinks.linkedin}`,
+    socialLinks.github    && `GitHub: ${socialLinks.github}`,
+    socialLinks.website   && `Website: ${socialLinks.website}`,
+    user.video_intro_url  && `Video intro: ${user.video_intro_url}`,
+  ].filter(Boolean).join(' | ');
 
-=== FORMATIONS ===
+  return `=== USER PROFILE ===
+Name: ${name}
+Location: ${location}
+Open to relocation: ${user.willing_to_relocate ? 'yes' : 'no'} | Remote available: ${user.remote_available ? 'yes' : 'no'}
+Bio: ${user.bio || 'Not provided'}
+Dream career: ${user.dream_career || 'Not provided'}
+Future vision: ${user.future_vision || 'Not provided'}
+Industries of interest: ${(user.industries || []).join(', ') || 'Not provided'}
+Causes & values: ${(user.causes || []).join(', ') || 'Not provided'}
+Languages spoken: ${(user.languages_spoken || []).join(', ') || 'Not provided'}
+Identity labels: ${(user.identity_labels || []).join(', ') || 'Not provided'}
+XP: ${user.xp ?? 0} (Level ${level})${links ? '\nLinks: ' + links : ''}
+
+=== EDUCATION ===
 ${eduLines}
 
-=== EXPÉRIENCES ===
+=== EXPERIENCE ===
 ${expLines}
 
-=== COMPÉTENCES ===
+=== SKILLS ===
 ${skillLines}
 
 === CERTIFICATIONS ===
@@ -70,15 +85,16 @@ ${certLines}`.trim();
 
 function buildOppContext(opportunities: any[], lang: string): string {
   if (opportunities.length === 0) {
-    return '=== OPPORTUNITÉS DISPONIBLES ===\nAucune opportunité disponible actuellement.';
+    return '=== AVAILABLE OPPORTUNITIES ===\nNone available at the moment.';
   }
   const lines = opportunities.map((o: any) => {
-    const title = (lang === 'fr' ? o.title_fr : o.title_en) || o.title || '';
+    const title = (lang === 'fr' ? o.title_fr : o.title_en) || o.title_fr || o.title_en || o.title || '';
     const org = o.org_name || o.organization || '';
-    const deadline = o.deadline ? ' (deadline: ' + new Date(o.deadline).toLocaleDateString('fr-FR') + ')' : '';
-    return `- [${(o.type || 'OPPORTUNITÉ').toUpperCase()}] ${title} — ${org}${o.location ? ', ' + o.location : ''}${deadline}`;
+    const deadline = o.deadline ? ' (deadline: ' + new Date(o.deadline).toLocaleDateString('en-GB') + ')' : '';
+    const tags = o.tags?.length ? ' [' + o.tags.join(', ') + ']' : '';
+    return `- [${(o.type || 'OPPORTUNITY').toUpperCase()}] ${title} — ${org}${o.location ? ', ' + o.location : ''}${deadline}${tags}`;
   }).join('\n');
-  return `=== OPPORTUNITÉS DISPONIBLES SUR LA PLATEFORME ===\n${lines}`;
+  return `=== AVAILABLE OPPORTUNITIES ON THE PLATFORM ===\n${lines}`;
 }
 
 /**
@@ -86,10 +102,12 @@ function buildOppContext(opportunities: any[], lang: string): string {
  */
 router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { messages, lang = 'fr' } = req.body as {
+    const { messages, lang, language } = req.body as {
       messages: Array<{ role: string; content: string }>;
       lang?: string;
+      language?: string;
     };
+    const detectedLang = language || lang || 'fr';
 
     if (!messages || messages.length === 0) {
       return res.status(400).json({ error: 'Messages array is required and cannot be empty' });
@@ -105,7 +123,7 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
     if (!quotaCheck.allowed) {
       console.warn('⚠️ User quota exceeded', { email: userEmail, limit: quotaCheck.limit });
       return res.status(403).json({
-        error: lang === 'fr'
+        error: detectedLang === 'fr'
           ? `Limite quotidienne atteinte (${quotaCheck.limit} messages/jour). ASUKA COACH sera disponible à partir de minuit.`
           : `Daily limit reached (${quotaCheck.limit} messages/day). ASUKA COACH will be available again at midnight.`,
         quota: quotaCheck,
@@ -142,13 +160,13 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
         .limit(20).lean(),
     ]);
 
-    const profileContext = buildProfileContext(user as any, education, experiences, skills, certifications, lang);
-    const oppContext = buildOppContext(opportunities as any[], lang);
+    const profileContext = buildProfileContext(user as any, education, experiences, skills, certifications, detectedLang);
+    const oppContext = buildOppContext(opportunities as any[], detectedLang);
 
     const coachResponse = await generateCoachResponse(
       lastUserMessage,
       conversationHistory,
-      lang,
+      detectedLang,
       user._id,
       profileContext + '\n\n' + oppContext
     );
@@ -170,10 +188,12 @@ router.post('/', authenticate, async (req: AuthRequest, res: Response) => {
  */
 router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    const { messages, lang = 'fr' } = req.body as {
+    const { messages, lang, language } = req.body as {
       messages: Array<{ role: string; content: string }>;
       lang?: string;
+      language?: string;
     };
+    const detectedLang = language || lang || 'fr';
 
     if (!messages || messages.length === 0) {
       return res.status(400).json({ error: 'Messages array is required and cannot be empty' });
@@ -189,7 +209,7 @@ router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => 
     if (!quotaCheck.allowed) {
       console.warn('⚠️ User quota exceeded for stream', { email: userEmail, limit: quotaCheck.limit });
       return res.status(403).json({
-        error: lang === 'fr'
+        error: detectedLang === 'fr'
           ? `Limite quotidienne atteinte (${quotaCheck.limit} messages/jour). ASUKA COACH sera disponible à partir de minuit.`
           : `Daily limit reached (${quotaCheck.limit} messages/day). ASUKA COACH will be available again at midnight.`,
         quota: quotaCheck,
@@ -226,8 +246,8 @@ router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => 
         .limit(20).lean(),
     ]);
 
-    const profileContext = buildProfileContext(user as any, education, experiences, skills, certifications, lang);
-    const oppContext = buildOppContext(opportunities as any[], lang);
+    const profileContext = buildProfileContext(user as any, education, experiences, skills, certifications, detectedLang);
+    const oppContext = buildOppContext(opportunities as any[], detectedLang);
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -244,7 +264,7 @@ router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => 
       for await (const chunk of streamCoachResponse(
         lastUserMessage,
         conversationHistory,
-        lang,
+        detectedLang,
         user._id,
         profileContext + '\n\n' + oppContext
       )) {
@@ -262,7 +282,7 @@ router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => 
       if (msg === 'QUOTA_EXCEEDED') {
         res.write(`data: ${JSON.stringify({
           status: 'error',
-          error: lang === 'fr'
+          error: detectedLang === 'fr'
             ? '⚠️ Limite de quota IA atteinte. Groq et Gemini sont tous les deux indisponibles. Réessaie dans quelques heures.'
             : '⚠️ AI quota limit reached. Both Groq and Gemini are unavailable. Please retry in a few hours.',
           errorCode: 'QUOTA_EXCEEDED',
@@ -270,7 +290,7 @@ router.post('/stream', authenticate, async (req: AuthRequest, res: Response) => 
       } else if (msg === 'MODEL_NOT_FOUND') {
         res.write(`data: ${JSON.stringify({
           status: 'error',
-          error: lang === 'fr'
+          error: detectedLang === 'fr'
             ? 'Configuration IA incorrecte. L\'équipe technique a été notifiée.'
             : 'AI configuration error. The technical team has been notified.',
           errorCode: 'MODEL_NOT_FOUND',

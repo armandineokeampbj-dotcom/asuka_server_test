@@ -13,7 +13,8 @@ router.post(
     body('user_id').isString().notEmpty().withMessage('user_id is required'),
     body('title').isString().notEmpty().withMessage('title is required'),
     body('body').optional().isString(),
-    body('kind').isString().notEmpty().withMessage('kind is required'),
+    body('kind').optional().isString(),
+    body('type').optional().isString(),
     body('data').optional().isObject().withMessage('data must be an object'),
   ],
   async (req: AuthRequest, res: Response) => {
@@ -22,9 +23,14 @@ router.post(
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { user_id, title, body: notificationBody, kind, data } = req.body;
+    const { user_id, title, body: notificationBody, data } = req.body;
+    const kind = req.body.kind || req.body.type || 'system';
 
-    if (req.user?.id !== user_id && req.user?.role !== 'admin') {
+    if (!kind) {
+      return res.status(400).json({ error: 'kind or type is required' });
+    }
+
+    if (req.user?.id !== user_id && !req.user?.adminRole && !req.user?.role?.startsWith('admin')) {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
