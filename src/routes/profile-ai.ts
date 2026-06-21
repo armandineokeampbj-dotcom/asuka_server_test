@@ -1,9 +1,11 @@
 import { Router, Response } from 'express';
+import mongoose from 'mongoose';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { callWithFallback } from '../services/coach-ai/multi-llm';
 import { generateCvPdfBuffer } from '../services/cv-generator';
 import { uploadCvAndGetSignedUrl } from '../services/supabase-storage-service';
-import { getCollections } from '../db';
+import { getCollections, UserModel } from '../db';
+import { buildProfileSlug } from '../utils/slug';
 import env from '../config';
 
 const router = Router();
@@ -228,7 +230,14 @@ Règles :
       const collections = await getCollections();
 
       // ── Limite journalière configurable (CV_DAILY_LIMIT) ──────────────────
-      const existingUser = await collections.users.findOne({ _id: userId }).lean();
+      // Try both string and ObjectId _id to handle legacy accounts
+      let existingUser: any = await collections.users.findOne({ _id: userId }).lean();
+      if (!existingUser) {
+        try {
+          const { ObjectId } = await import('mongodb');
+          existingUser = await collections.users.findOne({ _id: new ObjectId(userId) as any }).lean();
+        } catch { /* not a valid ObjectId, skip */ }
+      }
       const today = new Date().toISOString().slice(0, 10); // "YYYY-MM-DD"
       const isToday = (existingUser as any)?.cvDailyResetDate === today;
       const dailyCount: number = isToday ? ((existingUser as any)?.cvDailyCount ?? 0) : 0;
@@ -246,6 +255,31 @@ Règles :
         });
       }
 
+      // ── Slug profil public (génération si absent) ──────────────────────────
+      let profileSlug = (existingUser as any)?.profileSlug ?? null;
+      if (!profileSlug) {
+        profileSlug = buildProfileSlug(
+          (existingUser as any)?.firstName ?? 'user',
+          (existingUser as any)?.lastName ?? 'profile',
+        );
+        try {
+          // Use raw MongoDB driver to bypass Mongoose schema/index interference
+          const db = (mongoose as any).connection.db;
+          let upRes = await db.collection('users').updateOne({ _id: userId }, { $set: { profileSlug } });
+          if (upRes.modifiedCount === 0) {
+            console.warn('[Profile AI] profileSlug NOT saved (string _id) for userId:', userId);
+            // Fallback: try ObjectId format for legacy accounts
+            try {
+              const { ObjectId } = await import('mongodb');
+              upRes = await db.collection('users').updateOne({ _id: new ObjectId(userId) }, { $set: { profileSlug } });
+              if (upRes.modifiedCount > 0) console.log('[Profile AI] profileSlug saved via ObjectId fallback');
+            } catch { /* not a valid ObjectId, skip */ }
+          }
+        } catch (slugErr) {
+          console.error('[Profile AI] profileSlug save error:', slugErr);
+        }
+      }
+
       // ── Reformulation IA du contenu CV ────────────────────────────────────
       console.log('[Profile AI] generate_cv — reformulation IA du contenu...');
       let enrichedProfile = profile as any;
@@ -260,7 +294,7 @@ Règles :
       // ── Génération PDF ─────────────────────────────────────────────────────
       let pdfBuffer: Buffer;
       try {
-        pdfBuffer = await generateCvPdfBuffer(enrichedProfile, lang as 'fr' | 'en');
+        pdfBuffer = await generateCvPdfBuffer({ ...enrichedProfile, profileSlug }, lang as 'fr' | 'en');
       } catch (pdfErr) {
         console.error('[Profile AI] generate_cv — PDF error:', pdfErr);
         return res.status(500).json({ error: 'Erreur lors de la génération du PDF.' });

@@ -1,10 +1,12 @@
 import { Router, Response } from "express";
 import crypto from "crypto";
+import mongoose from "mongoose";
 import { getCollections } from "../db";
 import { authenticate, AuthRequest } from "../middleware/auth";
 import { requireAnyAdmin, requireEditor } from "../middleware/admin-roles";
 import { body, validationResult } from "express-validator";
 import { generateSurveyXlsx, sanitizeFilename } from "../utils/survey-xlsx";
+import { buildProfileSlug } from "../utils/slug";
 
 const router = Router();
 
@@ -720,6 +722,69 @@ router.delete('/opportunities/:id', authenticate, requireAnyAdmin, requireEditor
     res.json({ message: 'Opportunity deleted' });
   } catch (error) {
     console.error('Delete opportunity error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /api/admin/fix-profile-slugs — régénère les profileSlug manquants pour tous les users
+router.post('/fix-profile-slugs', authenticate, requireAnyAdmin, async (_req: AuthRequest, res: Response) => {
+  try {
+    await getCollections(); // ensure connected
+    const db = mongoose.connection.db;
+    const users = await db.collection('users')
+      .find({ $or: [{ profileSlug: { $exists: false } }, { profileSlug: null }, { profileSlug: '' }] })
+      .toArray();
+    let fixed = 0;
+    let skipped = 0;
+    for (const u of users) {
+      const slug = buildProfileSlug(
+        (u as any).firstName ?? 'user',
+        (u as any).lastName ?? 'profile',
+      );
+      try {
+        await db.collection('users').updateOne({ _id: u._id }, { $set: { profileSlug: slug } });
+        fixed++;
+      } catch {
+        skipped++;
+      }
+    }
+    res.json({ fixed, skipped, total: users.length });
+  } catch (err) {
+    console.error('[admin] fix-profile-slugs error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /api/admin/set-user-slug — force un slug spécifique pour un user (par email ou id)
+router.post('/set-user-slug', authenticate, requireAnyAdmin, async (req: AuthRequest, res: Response) => {
+  const { userId, email, slug } = req.body as { userId?: string; email?: string; slug?: string };
+  if (!slug) return res.status(400).json({ error: 'slug is required' });
+  if (!userId && !email) return res.status(400).json({ error: 'userId or email is required' });
+  try {
+    await getCollections(); // ensure connected
+    const db = mongoose.connection.db;
+    const filter = userId ? { _id: userId as any } : { email };
+    const result = await db.collection('users').updateOne(filter, { $set: { profileSlug: slug } });
+    if (result.matchedCount === 0) return res.status(404).json({ error: 'User not found' });
+    res.json({ ok: true, slug, modified: result.modifiedCount });
+  } catch (err: any) {
+    if (err?.code === 11000) return res.status(409).json({ error: 'Slug already used by another user' });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /api/admin/check-user-slug/:email — diagnostic : retourne le slug stocké pour cet email
+router.get('/check-user-slug/:email', authenticate, requireAnyAdmin, async (req: AuthRequest, res: Response) => {
+  try {
+    await getCollections();
+    const db = mongoose.connection.db;
+    const u = await db.collection('users').findOne(
+      { email: req.params.email },
+      { projection: { _id: 1, firstName: 1, lastName: 1, email: 1, profileSlug: 1, visibility: 1 } }
+    );
+    if (!u) return res.status(404).json({ error: 'User not found' });
+    res.json({ _id: u._id, name: `${u.firstName} ${u.lastName}`, email: u.email, profileSlug: u.profileSlug ?? null, visibility: u.visibility });
+  } catch (err) {
     res.status(500).json({ error: 'Internal server error' });
   }
 });

@@ -126,6 +126,9 @@ export const userSchema = new mongoose.Schema<UserDoc>({
   lastProfileImportAt: { type: Date, default: null },
   lastAiInsightsAt: { type: Date, default: null },
 
+  // Public profile slug (unique URL identifier)
+  profileSlug: { type: String, default: null, index: { unique: true, sparse: true } },
+
   // First-login flags (admin accounts created via script)
   mustChangePassword: { type: Boolean, default: false },
   mustCompleteProfile: { type: Boolean, default: false },
@@ -428,6 +431,13 @@ export const rewardsLedgerSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
 });
+
+// ─── Platform Settings Schema (feature flags, runtime toggles) ──────────────
+export const platformSettingSchema = new mongoose.Schema({
+  _id: { type: String },          // key, e.g. "rewards_enabled"
+  value: { type: mongoose.Schema.Types.Mixed, required: true },
+  updatedAt: { type: Date, default: Date.now },
+}, { _id: false });
 
 // ─── Admin Action Log Schema ─────────────────────────────────────────────────
 export const adminActionLogSchema = new mongoose.Schema({

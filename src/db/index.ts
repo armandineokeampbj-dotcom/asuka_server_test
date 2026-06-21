@@ -20,6 +20,7 @@ import {
   adminActionLogSchema,
   badgeCatalogSchema,
   rewardsLedgerSchema,
+  platformSettingSchema,
 } from './schema';
 import type {
   UserDoc,
@@ -80,6 +81,7 @@ export const AdminProfileModel = mongoose.model('AdminProfile', adminProfileSche
 export const AdminActionLogModel = mongoose.model('AdminActionLog', adminActionLogSchema, 'admin_action_logs');
 export const BadgeCatalogModel = mongoose.model('BadgeCatalog', badgeCatalogSchema, 'badge_catalog');
 export const RewardsLedgerModel = mongoose.model('RewardsLedger', rewardsLedgerSchema, 'rewards_ledger');
+export const PlatformSettingModel = mongoose.model('PlatformSetting', platformSettingSchema, 'platform_settings');
 
 // Aliases
 export const User = UserModel;
@@ -101,6 +103,7 @@ export const AdminProfile = AdminProfileModel;
 export const AdminActionLog = AdminActionLogModel;
 export const BadgeCatalog = BadgeCatalogModel;
 export const RewardsLedger = RewardsLedgerModel;
+export const PlatformSetting = PlatformSettingModel;
 
 let isConnected = false;
 

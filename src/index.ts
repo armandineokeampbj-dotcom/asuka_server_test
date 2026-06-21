@@ -38,6 +38,8 @@ import { userRolesRoutes } from './routes/user-roles';
 import { moderationRoutes } from './routes/moderation';
 import { profileAiRoutes } from './routes/profile-ai';
 import { profileImportRoutes } from './routes/profile-import';
+import { platformSettingsRoutes } from './routes/platform-settings';
+import { publicProfileRoutes } from './routes/public-profile';
 import env from './config';
 
 const app = express();
@@ -129,6 +131,8 @@ app.use('/api/user-roles', userRolesRoutes);
 app.use('/api/moderation', moderationRoutes);
 app.use('/api/profile-ai', profileAiRoutes);
 app.use('/api/profile-import', profileImportRoutes);
+app.use('/api/platform-settings', platformSettingsRoutes);
+app.use('/api/p', publicProfileRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

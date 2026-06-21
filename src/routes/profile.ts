@@ -117,6 +117,7 @@ router.get("/:userId", authenticate, async (req: AuthRequest, res: Response) => 
         lastAiInsightsAt: (user as any).lastAiInsightsAt || null,
         lastProfileImportAt: (user as any).lastProfileImportAt || null,
         personality_insights: (user as any).personality_insights || null,
+        profileSlug: (user as any).profileSlug ?? null,
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
       },

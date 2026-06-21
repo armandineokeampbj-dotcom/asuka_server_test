@@ -104,6 +104,8 @@
   passwordResetToken?: string | null;
   passwordResetExpiresAt?: Date | null;
 
+  profileSlug?: string | null;
+
   // First-login flags (admin accounts created via script or admin-team route)
   mustChangePassword?: boolean;
   mustCompleteProfile?: boolean;
