@@ -580,6 +580,43 @@ router.get('/users/:id', authenticate, requireAnyAdmin, async (req: AuthRequest,
   }
 });
 
+// PATCH /api/admin/users/:id/email - Update user email
+router.patch('/users/:id/email', authenticate, requireAnyAdmin, requireEditor, [
+  body('email').isEmail().customSanitizer((v: string) => v.toLowerCase().trim()).withMessage('Email invalide'),
+], async (req: AuthRequest, res: Response) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({ error: errors.array()[0].msg });
+  }
+
+  const { id } = req.params;
+  const { email } = req.body;
+
+  try {
+    const collections = await getCollections();
+
+    const existing = await collections.users.findOne({ email, _id: { $ne: id } } as any);
+    if (existing) {
+      return res.status(409).json({ error: 'Cet email est déjà utilisé par un autre compte.' });
+    }
+
+    const updated = await collections.users.findByIdAndUpdate(
+      id,
+      { $set: { email, updatedAt: new Date() } } as any,
+      { new: true }
+    );
+
+    if (!updated) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json({ success: true, user: { id: updated._id, email: updated.email } });
+  } catch (error) {
+    console.error('Update user email error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // PUT /api/admin/users/:id - Update user (ban, status, etc.)
 router.put('/users/:id', authenticate, requireAnyAdmin, requireEditor, [
   body('status').optional().isIn(['active', 'suspended', 'inactive']),

@@ -186,7 +186,7 @@ router.get('/google', (req: Request, res: Response) => {
 router.post(
   '/signup',
   [
-    body('email').isEmail().normalizeEmail().withMessage('Valid email is required'),
+    body('email').isEmail().customSanitizer((v: string) => v.toLowerCase().trim()).withMessage('Valid email is required'),
     body('password').isString().isLength({ min: 8, max: 100 }).withMessage('Password must be 8-100 characters'),
     body('full_name').isString().trim().isLength({ min: 2 }).withMessage('Full name is required'),
     body('phone').optional().isString().trim().withMessage('Phone must be a valid string'),
@@ -523,7 +523,7 @@ router.get(
 router.post(
   '/verify-email-otp',
   [
-    body('email').isEmail().normalizeEmail().withMessage('Valid email is required'),
+    body('email').isEmail().customSanitizer((v: string) => v.toLowerCase().trim()).withMessage('Valid email is required'),
     body('otp').isString().isLength({ min: 4, max: 6 }).isNumeric().withMessage('OTP must be 4-6 digits'),
   ],
   async (req: Request, res: Response) => {
@@ -685,7 +685,7 @@ router.post('/resend-verification', async (req: Request, res: Response) => {
 // ============================================================================
 router.post(
   '/resend-otp',
-  [body('email').isEmail().normalizeEmail().withMessage('Valid email is required')],
+  [body('email').isEmail().customSanitizer((v: string) => v.toLowerCase().trim()).withMessage('Valid email is required')],
   async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -751,7 +751,7 @@ router.post(
 router.post(
   '/signin',
   [
-    body('email').isEmail().normalizeEmail().withMessage('Valid email is required'),
+    body('email').isEmail().customSanitizer((v: string) => v.toLowerCase().trim()).withMessage('Valid email is required'),
     body('password').isString().withMessage('Password is required'),
   ],
   async (req: Request, res: Response) => {
@@ -961,7 +961,7 @@ router.post(
       .withMessage('Last name must be 2-50 characters'),
     body('email')
       .isEmail()
-      .normalizeEmail()
+      .customSanitizer((v: string) => v.toLowerCase().trim())
       .withMessage('Valid email is required'),
     body('password')
       .isString()
@@ -1093,7 +1093,7 @@ router.post(
 router.post(
   '/verify-email',
   [
-    body('email').isEmail().normalizeEmail().withMessage('Valid email is required'),
+    body('email').isEmail().customSanitizer((v: string) => v.toLowerCase().trim()).withMessage('Valid email is required'),
     body('otp').isString().isLength({ min: 4, max: 6 }).isNumeric().withMessage('OTP must be 4-6 digits'),
   ],
   async (req: Request, res: Response) => {
@@ -1292,7 +1292,7 @@ router.post(
 // ============================================================================
 router.post(
   '/resend-email-otp',
-  [body('email').isEmail().normalizeEmail().withMessage('Valid email is required')],
+  [body('email').isEmail().customSanitizer((v: string) => v.toLowerCase().trim()).withMessage('Valid email is required')],
   async (req: Request, res: Response) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -1451,14 +1451,15 @@ router.post(
     }
 
     const { email_or_phone } = req.body;
+    const normalizedInput = email_or_phone.toLowerCase().trim();
 
     try {
       const collections = await getCollections();
 
       // Chercher l'utilisateur par email ou téléphone
-      let user = await collections.users.findOne({ email: email_or_phone });
-      if (!user && email_or_phone.replace(/\s+/g, '').match(/^\d{1,15}$/)) {
-        const normalizedPhone = email_or_phone.replace(/\s+/g, '').trim();
+      let user = await collections.users.findOne({ email: normalizedInput });
+      if (!user && normalizedInput.replace(/\s+/g, '').match(/^\d{1,15}$/)) {
+        const normalizedPhone = normalizedInput.replace(/\s+/g, '');
         user = await collections.users.findOne({ phone: normalizedPhone });
       }
 
