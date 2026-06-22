@@ -9,6 +9,7 @@ import {
 } from '../db';
 import { getCollections } from '../db';
 import { getDegreeLabelByLang } from '../utils/degree-labels';
+import { resolveCountryDisplay } from '../data/west-africa-data';
 
 export const publicProfileRoutes = Router();
 
@@ -53,8 +54,8 @@ publicProfileRoutes.get('/:slug', async (req: Request, res: Response) => {
       dream_career: user.dream_career ?? null,
       current_status: user.current_status ?? null,
       city: user.city ?? null,
-      country: user.residence_country || user.country || null,
-      nationality: user.nationality ?? null,
+      country: resolveCountryDisplay(user.residence_country || user.country),
+      nationality: resolveCountryDisplay(user.nationality),
       languages_spoken: user.languages_spoken ?? [],
       identity_labels: user.identity_labels ?? [],
       industries: user.industries ?? [],

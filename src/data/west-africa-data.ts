@@ -172,6 +172,19 @@ export function getCountryByCode(code: string) {
 }
 
 /**
+ * Resolves a stored value (code "BJ" or any language name "Bénin") to the
+ * French display name. Returns null if val is empty.
+ */
+export function resolveCountryDisplay(val: string | null | undefined): string | null {
+  if (!val) return null;
+  if (val.length === 2) {
+    const c = WEST_AFRICA_COUNTRIES.find(c => c.code === val.toUpperCase());
+    if (c) return c.name_fr || c.name;
+  }
+  return val;
+}
+
+/**
  * Utility function to find country by name (any language)
  */
 export function getCountryByName(name: string) {

@@ -7,7 +7,7 @@ import multer from "multer";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
-import { WEST_AFRICA_COUNTRIES, WEST_AFRICA_CITIES, AFRICAN_LANGUAGES, getCitiesByCountry } from "../data/west-africa-data";
+import { WEST_AFRICA_COUNTRIES, WEST_AFRICA_CITIES, AFRICAN_LANGUAGES, getCitiesByCountry, resolveCountryDisplay } from "../data/west-africa-data";
 
 const router = Router();
 
@@ -100,8 +100,8 @@ router.get("/:userId", authenticate, async (req: AuthRequest, res: Response) => 
         preferred_name: user.preferred_name || null,
         gender: user.gender || null,
         date_of_birth: user.date_of_birth || null,
-        nationality: user.nationality || null,
-        residence_country: user.residence_country || user.country || null,
+        nationality: resolveCountryDisplay(user.nationality),
+        residence_country: resolveCountryDisplay(user.residence_country || user.country),
         city: user.city || null,
         languages_spoken: user.languages_spoken || [],
         preferred_language: user.preferred_language || null,
@@ -315,8 +315,8 @@ router.patch(
           preferred_name: updated.preferred_name || null,
           gender: updated.gender || null,
           date_of_birth: updated.date_of_birth || null,
-          nationality: updated.nationality || null,
-          residence_country: updated.residence_country || updated.country || null,
+          nationality: resolveCountryDisplay(updated.nationality),
+          residence_country: resolveCountryDisplay(updated.residence_country || updated.country),
           city: updated.city || null,
           languages_spoken: updated.languages_spoken || [],
           preferred_language: updated.preferred_language || null,

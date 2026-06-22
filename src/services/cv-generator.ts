@@ -6,6 +6,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { getDegreeLabelByLang } from '../utils/degree-labels';
+import { resolveCountryDisplay } from '../data/west-africa-data';
 
 // Résolution robuste : fonctionne depuis dist/services/ (prod) ET src/services/ (dev tsx)
 const _logoCandidates = [
@@ -347,7 +348,7 @@ export async function generateCvPdfBuffer(profile: any, lang: 'fr' | 'en' = 'fr'
       // ── CONTACT ───────────────────────────────────────────────────────────────
       sideTitle(T.contact, 'contact');
       const contactItems: string[] = [];
-      const loc = [profile.city, profile.residence_country || profile.country].filter(Boolean).join(', ');
+      const loc = [profile.city, resolveCountryDisplay(profile.residence_country || profile.country)].filter(Boolean).join(', ');
       if (loc) contactItems.push(loc);
       if (profile.phone) contactItems.push(profile.phone);
       if (profile.email) contactItems.push(profile.email);
