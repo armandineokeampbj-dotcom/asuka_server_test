@@ -4,154 +4,163 @@
  */
 
 export const WEST_AFRICA_COUNTRIES = [
-  { code: "BJ", name: "Benin", name_fr: "Bénin" },
-  { code: "BF", name: "Burkina Faso", name_fr: "Burkina Faso" },
-  { code: "CV", name: "Cabo Verde", name_fr: "Cap-Vert" },
-  { code: "CI", name: "Côte d'Ivoire", name_fr: "Côte d'Ivoire" },
-  { code: "GM", name: "Gambia", name_fr: "Gambie" },
-  { code: "GH", name: "Ghana", name_fr: "Ghana" },
-  { code: "GN", name: "Guinea", name_fr: "Guinée" },
-  { code: "GW", name: "Guinea-Bissau", name_fr: "Guinée-Bissau" },
-  { code: "LR", name: "Liberia", name_fr: "Liberia" },
-  { code: "ML", name: "Mali", name_fr: "Mali" },
-  { code: "MR", name: "Mauritania", name_fr: "Mauritanie" },
-  { code: "NE", name: "Niger", name_fr: "Niger" },
-  { code: "SN", name: "Senegal", name_fr: "Sénégal" },
-  { code: "SL", name: "Sierra Leone", name_fr: "Sierra Leone" },
-  { code: "TG", name: "Togo", name_fr: "Togo" },
+  { code: "BJ", name: "Benin",         name_fr: "Bénin",           name_pt: "Benim",           name_ar: "بنين",           name_es: "Benín",          name_sw: "Benin" },
+  { code: "BF", name: "Burkina Faso",  name_fr: "Burkina Faso",    name_pt: "Burquina Fasso",  name_ar: "بوركينا فاسو",   name_es: "Burkina Faso",   name_sw: "Burkina Faso" },
+  { code: "CV", name: "Cabo Verde",    name_fr: "Cap-Vert",        name_pt: "Cabo Verde",      name_ar: "الرأس الأخضر",   name_es: "Cabo Verde",     name_sw: "Cabo Verde" },
+  { code: "CI", name: "Côte d'Ivoire", name_fr: "Côte d'Ivoire",   name_pt: "Costa do Marfim", name_ar: "ساحل العاج",     name_es: "Costa de Marfil",name_sw: "Pwani ya Pembe ya Ndovu" },
+  { code: "GM", name: "Gambia",        name_fr: "Gambie",          name_pt: "Gâmbia",          name_ar: "غامبيا",         name_es: "Gambia",         name_sw: "Gambia" },
+  { code: "GH", name: "Ghana",         name_fr: "Ghana",           name_pt: "Gana",            name_ar: "غانا",           name_es: "Ghana",          name_sw: "Ghana" },
+  { code: "GN", name: "Guinea",        name_fr: "Guinée",          name_pt: "Guiné",           name_ar: "غينيا",          name_es: "Guinea",         name_sw: "Guinea" },
+  { code: "GW", name: "Guinea-Bissau", name_fr: "Guinée-Bissau",   name_pt: "Guiné-Bissau",    name_ar: "غينيا بيساو",    name_es: "Guinea-Bisáu",   name_sw: "Guinea-Bissau" },
+  { code: "LR", name: "Liberia",       name_fr: "Liberia",         name_pt: "Libéria",         name_ar: "ليبيريا",        name_es: "Liberia",        name_sw: "Liberia" },
+  { code: "ML", name: "Mali",          name_fr: "Mali",            name_pt: "Mali",            name_ar: "مالي",           name_es: "Malí",           name_sw: "Mali" },
+  { code: "MR", name: "Mauritania",    name_fr: "Mauritanie",      name_pt: "Mauritânia",      name_ar: "موريتانيا",      name_es: "Mauritania",     name_sw: "Mauritania" },
+  { code: "NE", name: "Niger",         name_fr: "Niger",           name_pt: "Níger",           name_ar: "النيجر",         name_es: "Níger",          name_sw: "Niger" },
+  { code: "SN", name: "Senegal",       name_fr: "Sénégal",         name_pt: "Senegal",         name_ar: "السنغال",        name_es: "Senegal",        name_sw: "Senegal" },
+  { code: "SL", name: "Sierra Leone",  name_fr: "Sierra Leone",    name_pt: "Serra Leoa",      name_ar: "سيراليون",       name_es: "Sierra Leona",   name_sw: "Sierra Leone" },
+  { code: "TG", name: "Togo",          name_fr: "Togo",            name_pt: "Togo",            name_ar: "توغو",           name_es: "Togo",           name_sw: "Togo" },
 ];
 
-export const WEST_AFRICA_CITIES: Record<string, Array<{ name: string; name_fr: string }>> = {
+export const WEST_AFRICA_CITIES: Record<string, Array<{ name: string }>> = {
   BJ: [
-    { name: "Cotonou", name_fr: "Cotonou" },
-    { name: "Porto-Novo", name_fr: "Porto-Novo" },
-    { name: "Parakou", name_fr: "Parakou" },
-    { name: "Abomey", name_fr: "Abomey" },
-    { name: "Ouidah", name_fr: "Ouidah" },
+    { name: "Cotonou" },
+    { name: "Porto-Novo" },
+    { name: "Parakou" },
+    { name: "Abomey" },
+    { name: "Ouidah" },
   ],
   BF: [
-    { name: "Ouagadougou", name_fr: "Ouagadougou" },
-    { name: "Bobo-Dioulasso", name_fr: "Bobo-Dioulasso" },
-    { name: "Koudougou", name_fr: "Koudougou" },
-    { name: "Ouahigouya", name_fr: "Ouahigouya" },
-    { name: "Tenkodogo", name_fr: "Tenkodogo" },
+    { name: "Ouagadougou" },
+    { name: "Bobo-Dioulasso" },
+    { name: "Koudougou" },
+    { name: "Ouahigouya" },
+    { name: "Tenkodogo" },
   ],
   CV: [
-    { name: "Praia", name_fr: "Praia" },
-    { name: "Mindelo", name_fr: "Mindelo" },
-    { name: "Santa Maria", name_fr: "Santa Maria" },
-    { name: "Tarrafal", name_fr: "Tarrafal" },
+    { name: "Praia" },
+    { name: "Mindelo" },
+    { name: "Santa Maria" },
+    { name: "Tarrafal" },
   ],
   CI: [
-    { name: "Abidjan", name_fr: "Abidjan" },
-    { name: "Yamoussoukro", name_fr: "Yamoussoukro" },
-    { name: "Bouaké", name_fr: "Bouaké" },
-    { name: "Daloa", name_fr: "Daloa" },
-    { name: "San-Pédro", name_fr: "San-Pédro" },
-    { name: "Gagnoa", name_fr: "Gagnoa" },
+    { name: "Abidjan" },
+    { name: "Yamoussoukro" },
+    { name: "Bouaké" },
+    { name: "Daloa" },
+    { name: "San-Pédro" },
+    { name: "Gagnoa" },
   ],
   GM: [
-    { name: "Banjul", name_fr: "Banjul" },
-    { name: "Serekunda", name_fr: "Serekunda" },
-    { name: "Bakau", name_fr: "Bakau" },
-    { name: "Lamin", name_fr: "Lamin" },
+    { name: "Banjul" },
+    { name: "Serekunda" },
+    { name: "Bakau" },
+    { name: "Lamin" },
   ],
   GH: [
-    { name: "Accra", name_fr: "Accra" },
-    { name: "Kumasi", name_fr: "Kumasi" },
-    { name: "Takoradi", name_fr: "Takoradi" },
-    { name: "Tema", name_fr: "Tema" },
-    { name: "Cape Coast", name_fr: "Cape Coast" },
-    { name: "Sekondi", name_fr: "Sekondi" },
+    { name: "Accra" },
+    { name: "Kumasi" },
+    { name: "Takoradi" },
+    { name: "Tema" },
+    { name: "Cape Coast" },
+    { name: "Sekondi" },
   ],
   GN: [
-    { name: "Conakry", name_fr: "Conakry" },
-    { name: "Kindia", name_fr: "Kindia" },
-    { name: "Mamou", name_fr: "Mamou" },
-    { name: "Quanah", name_fr: "Quanah" },
-    { name: "Laboraté", name_fr: "Laboraté" },
+    { name: "Conakry" },
+    { name: "Kindia" },
+    { name: "Mamou" },
+    { name: "Quanah" },
+    { name: "Laboraté" },
   ],
   GW: [
-    { name: "Bissau", name_fr: "Bissau" },
-    { name: "Bafatá", name_fr: "Bafatá" },
-    { name: "Gabu", name_fr: "Gabu" },
-    { name: "Cacheu", name_fr: "Cacheu" },
+    { name: "Bissau" },
+    { name: "Bafatá" },
+    { name: "Gabu" },
+    { name: "Cacheu" },
   ],
   LR: [
-    { name: "Monrovia", name_fr: "Monrovia" },
-    { name: "Gbarnga", name_fr: "Gbarnga" },
-    { name: "Buchanan", name_fr: "Buchanan" },
-    { name: "Kakata", name_fr: "Kakata" },
+    { name: "Monrovia" },
+    { name: "Gbarnga" },
+    { name: "Buchanan" },
+    { name: "Kakata" },
   ],
   ML: [
-    { name: "Bamako", name_fr: "Bamako" },
-    { name: "Ségou", name_fr: "Ségou" },
-    { name: "Mopti", name_fr: "Mopti" },
-    { name: "Timbuktu", name_fr: "Tombouctou" },
-    { name: "Gao", name_fr: "Gao" },
-    { name: "Kayes", name_fr: "Kayes" },
+    { name: "Bamako" },
+    { name: "Ségou" },
+    { name: "Mopti" },
+    { name: "Tombouctou" },
+    { name: "Gao" },
+    { name: "Kayes" },
   ],
   MR: [
-    { name: "Nouakchott", name_fr: "Nouakchott" },
-    { name: "Nouadhibou", name_fr: "Nouadhibou" },
-    { name: "Rosso", name_fr: "Rosso" },
-    { name: "Atar", name_fr: "Atar" },
+    { name: "Nouakchott" },
+    { name: "Nouadhibou" },
+    { name: "Rosso" },
+    { name: "Atar" },
   ],
   NE: [
-    { name: "Niamey", name_fr: "Niamey" },
-    { name: "Maradi", name_fr: "Maradi" },
-    { name: "Zinder", name_fr: "Zinder" },
-    { name: "Agadez", name_fr: "Agadez" },
-    { name: "Tahoua", name_fr: "Tahoua" },
+    { name: "Niamey" },
+    { name: "Maradi" },
+    { name: "Zinder" },
+    { name: "Agadez" },
+    { name: "Tahoua" },
   ],
   SN: [
-    { name: "Dakar", name_fr: "Dakar" },
-    { name: "Thiès", name_fr: "Thiès" },
-    { name: "Kaolack", name_fr: "Kaolack" },
-    { name: "Saint-Louis", name_fr: "Saint-Louis" },
-    { name: "Tambacounda", name_fr: "Tambacounda" },
-    { name: "Kolda", name_fr: "Kolda" },
-    { name: "Louga", name_fr: "Louga" },
+    { name: "Dakar" },
+    { name: "Thiès" },
+    { name: "Kaolack" },
+    { name: "Saint-Louis" },
+    { name: "Tambacounda" },
+    { name: "Kolda" },
+    { name: "Louga" },
   ],
   SL: [
-    { name: "Freetown", name_fr: "Freetown" },
-    { name: "Bo", name_fr: "Bo" },
-    { name: "Kenema", name_fr: "Kenema" },
-    { name: "Makeni", name_fr: "Makeni" },
+    { name: "Freetown" },
+    { name: "Bo" },
+    { name: "Kenema" },
+    { name: "Makeni" },
   ],
   TG: [
-    { name: "Lomé", name_fr: "Lomé" },
-    { name: "Sokodé", name_fr: "Sokodé" },
-    { name: "Kpalimé", name_fr: "Kpalimé" },
-    { name: "Atakpamé", name_fr: "Atakpamé" },
-    { name: "Dapaong", name_fr: "Dapaong" },
+    { name: "Lomé" },
+    { name: "Sokodé" },
+    { name: "Kpalimé" },
+    { name: "Atakpamé" },
+    { name: "Dapaong" },
   ],
 };
 
 /**
  * African Union Official Languages
- * https://au.int/en/documents
  */
 export const AFRICAN_LANGUAGES = [
-  { code: "ar", name: "Arabic", name_fr: "Arabe" },
-  { code: "en", name: "English", name_fr: "Anglais" },
-  { code: "fr", name: "French", name_fr: "Français" },
-  { code: "pt", name: "Portuguese", name_fr: "Portugais" },
-  { code: "sw", name: "Swahili", name_fr: "Swahili" },
+  { code: "ar", name: "Arabic",     name_fr: "Arabe",     name_pt: "Árabe",    name_ar: "العربية",      name_es: "Árabe",    name_sw: "Kiarabu" },
+  { code: "en", name: "English",    name_fr: "Anglais",   name_pt: "Inglês",   name_ar: "الإنجليزية",   name_es: "Inglés",   name_sw: "Kiingereza" },
+  { code: "fr", name: "French",     name_fr: "Français",  name_pt: "Francês",  name_ar: "الفرنسية",     name_es: "Francés",  name_sw: "Kifaransa" },
+  { code: "pt", name: "Portuguese", name_fr: "Portugais", name_pt: "Português",name_ar: "البرتغالية",   name_es: "Portugués",name_sw: "Kireno" },
+  { code: "sw", name: "Swahili",    name_fr: "Swahili",   name_pt: "Suaíli",   name_ar: "السواحيلية",   name_es: "Suajili",  name_sw: "Kiswahili" },
 ];
 
 /**
  * Gender Options
  */
 export const GENDER_OPTIONS = [
-  { code: "male", name: "Male", name_fr: "Homme" },
-  { code: "female", name: "Female", name_fr: "Femme" },
+  { code: "male",   name: "Male",   name_fr: "Homme",  name_pt: "Masculino", name_ar: "ذكر",   name_es: "Masculino", name_sw: "Mwanaume" },
+  { code: "female", name: "Female", name_fr: "Femme",  name_pt: "Feminino",  name_ar: "أنثى",  name_es: "Femenino",  name_sw: "Mwanamke" },
 ];
+
+/**
+ * Get localized name from a data item.
+ * Falls back: requested lang → fr → en.
+ */
+export function getLocalizedName(item: Record<string, any>, lang: string): string {
+  if (lang === 'en') return item.name ?? '';
+  const field = `name_${lang}`;
+  return item[field] || item.name_fr || item.name || '';
+}
 
 /**
  * Utility function to get cities for a country
  */
-export function getCitiesByCountry(countryCode: string): Array<{ name: string; name_fr: string }> {
+export function getCitiesByCountry(countryCode: string): Array<{ name: string }> {
   return WEST_AFRICA_CITIES[countryCode] || [];
 }
 
@@ -163,8 +172,16 @@ export function getCountryByCode(code: string) {
 }
 
 /**
- * Utility function to find country by name
+ * Utility function to find country by name (any language)
  */
 export function getCountryByName(name: string) {
-  return WEST_AFRICA_COUNTRIES.find(c => c.name.toLowerCase() === name.toLowerCase() || c.name_fr.toLowerCase() === name.toLowerCase());
+  const lower = name.toLowerCase();
+  return WEST_AFRICA_COUNTRIES.find(c =>
+    c.name.toLowerCase() === lower ||
+    c.name_fr.toLowerCase() === lower ||
+    c.name_pt?.toLowerCase() === lower ||
+    c.name_ar === name ||
+    c.name_es?.toLowerCase() === lower ||
+    c.name_sw?.toLowerCase() === lower
+  );
 }

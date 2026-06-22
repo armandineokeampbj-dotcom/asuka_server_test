@@ -34,7 +34,7 @@ router.get("/", authenticate, async (req: AuthRequest, res: Response) => {
         firstName: user.firstName,
         lastName: user.lastName,
         location: user.location,
-        country: user.country,
+        country: user.residence_country || user.country,
         language: user.language,
         isVerified: user.isVerified,
         phoneVerifiedAt: user.phoneVerifiedAt,
@@ -83,11 +83,6 @@ router.patch(
       .trim()
       .isLength({ min: 2, max: 100 })
       .withMessage("Location must be 2-100 characters"),
-    body("country")
-      .optional()
-      .isString()
-      .isLength({ min: 2, max: 2 })
-      .withMessage("Country code must be 2 characters"),
     body("language")
       .optional()
       .isIn(["fr", "en"])
@@ -104,7 +99,7 @@ router.patch(
       return res.status(401).json({ error: "Not authenticated" });
     }
 
-    const { firstName, lastName, email, location, country, language, interests } = req.body;
+    const { firstName, lastName, email, location, language, interests } = req.body;
 
     try {
       const collections = await getCollections();
@@ -124,7 +119,6 @@ router.patch(
         updateData.email = email;
       }
       if (location !== undefined) updateData.location = location;
-      if (country !== undefined) updateData.country = country;
       if (language !== undefined) updateData.language = language;
       if (interests !== undefined) updateData.interests = interests;
 
@@ -186,7 +180,7 @@ router.patch(
           firstName: result.firstName,
           lastName: result.lastName,
           location: result.location,
-          country: result.country,
+          country: result.residence_country || result.country,
           language: result.language,
           isVerified: result.isVerified,
           balance: result.balance,

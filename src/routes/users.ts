@@ -23,7 +23,7 @@ router.get('/:id/profile', authenticate, async (req: AuthRequest, res: Response)
         email: user.email,
         firstName: user.firstName,
         lastName: user.lastName,
-        country: user.country,
+        country: user.residence_country || user.country,
         language: user.language,
         xp: user.xp ?? 0,
         level: user.level ?? 1,
@@ -66,7 +66,7 @@ router.get('/:id', authenticate, async (req: AuthRequest, res: Response) => {
       email: user.email,
       firstName: user.firstName,
       lastName: user.lastName,
-      country: user.country,
+      country: user.residence_country || user.country,
       language: user.language,
       xp: user.xp ?? 0,
       level: user.level ?? 1,
@@ -124,7 +124,7 @@ router.post(
       if (interests !== undefined) updateData.interests = interests;
       if (identity_labels !== undefined) updateData.identity_labels = identity_labels;
       if (scores !== undefined) updateData.scores = scores;
-      if (country !== undefined) updateData.country = country;
+      if (country !== undefined) updateData.residence_country = country;
       if (current_status !== undefined) updateData.current_status = current_status;
       if (onboarded !== undefined) updateData.onboarded = onboarded;
 

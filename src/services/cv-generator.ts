@@ -7,10 +7,14 @@ import fs from 'fs';
 import path from 'path';
 import { getDegreeLabelByLang } from '../utils/degree-labels';
 
-const ASUKA_LOGO_PATH = path.join(__dirname, '../assets/asuka-icon.png');
-const ASUKA_LOGO_BUFFER: Buffer | null = fs.existsSync(ASUKA_LOGO_PATH)
-  ? fs.readFileSync(ASUKA_LOGO_PATH)
-  : null;
+// Résolution robuste : fonctionne depuis dist/services/ (prod) ET src/services/ (dev tsx)
+const _logoCandidates = [
+  path.join(__dirname, '../assets/asuka-icon.png'),          // dist/assets/ ou src/assets/
+  path.join(__dirname, '../../src/assets/asuka-icon.png'),   // fallback dev si __dirname = dist/services
+];
+const ASUKA_LOGO_PATH = _logoCandidates.find(fs.existsSync) ?? '';
+const ASUKA_LOGO_BUFFER: Buffer | null = ASUKA_LOGO_PATH ? fs.readFileSync(ASUKA_LOGO_PATH) : null;
+if (!ASUKA_LOGO_BUFFER) console.warn('[CV Generator] asuka-icon.png introuvable — logo QR désactivé');
 
 // ─── DESIGN TOKENS ────────────────────────────────────────────────────────────
 const SIDEBAR_BG   = '#1C2D40';   // dark navy
@@ -343,7 +347,7 @@ export async function generateCvPdfBuffer(profile: any, lang: 'fr' | 'en' = 'fr'
       // ── CONTACT ───────────────────────────────────────────────────────────────
       sideTitle(T.contact, 'contact');
       const contactItems: string[] = [];
-      const loc = [profile.city, profile.country].filter(Boolean).join(', ');
+      const loc = [profile.city, profile.residence_country || profile.country].filter(Boolean).join(', ');
       if (loc) contactItems.push(loc);
       if (profile.phone) contactItems.push(profile.phone);
       if (profile.email) contactItems.push(profile.email);

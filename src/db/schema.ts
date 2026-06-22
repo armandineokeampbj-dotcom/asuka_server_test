@@ -10,7 +10,7 @@ export const userSchema = new mongoose.Schema<UserDoc>({
   firstName: { type: String, required: true },
   lastName: { type: String, required: true },
   location: { type: String, required: true },
-  country: { type: String, required: true },
+  country: { type: String, default: '' },
   language: { type: String, enum: ['fr', 'en'], required: true },
   passwordHash: { type: String, required: true },
   role: { type: String, enum: ['user', 'admin_super', 'admin_b', 'collaborator_c'], default: 'user' },

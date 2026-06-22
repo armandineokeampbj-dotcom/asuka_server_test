@@ -75,7 +75,6 @@ router.get("/:userId", authenticate, async (req: AuthRequest, res: Response) => 
         email: user.email,
         phone: user.phone,
         location: user.location,
-        country: user.country,
         language: user.language,
         bio: user.bio || "",
         industries: user.industries || [],
@@ -102,7 +101,7 @@ router.get("/:userId", authenticate, async (req: AuthRequest, res: Response) => 
         gender: user.gender || null,
         date_of_birth: user.date_of_birth || null,
         nationality: user.nationality || null,
-        residence_country: user.residence_country || null,
+        residence_country: user.residence_country || user.country || null,
         city: user.city || null,
         languages_spoken: user.languages_spoken || [],
         preferred_language: user.preferred_language || null,
@@ -151,7 +150,6 @@ router.patch(
     body("lastName").optional().isString().trim().isLength({ min: 1, max: 50 }),
     body("full_name").optional().isString().trim().isLength({ min: 2 }),
     body("bio").optional().isString().isLength({ max: 1000 }),
-    body("country").optional().isString().trim().isLength({ min: 1, max: 100 }),
     body("language").optional().isIn(['fr', 'en']),
     body("interests").optional().isArray(),
     body("goals").optional().isArray(),
@@ -195,7 +193,6 @@ router.patch(
       lastName,
       full_name,
       bio,
-      country,
       language,
       interests,
       goals,
@@ -244,7 +241,6 @@ router.patch(
       }
 
       if (bio !== undefined) updateData.bio = bio;
-      if (country) updateData.country = country;
       if (language) updateData.language = language;
       if (interests) updateData.interests = interests;
       if (goals) updateData.goals = goals;
@@ -302,7 +298,6 @@ router.patch(
           firstName: updated.firstName,
           lastName: updated.lastName,
           email: updated.email,
-          country: updated.country,
           language: updated.language,
           bio: updated.bio || "",
           interests: updated.interests || [],
@@ -321,7 +316,7 @@ router.patch(
           gender: updated.gender || null,
           date_of_birth: updated.date_of_birth || null,
           nationality: updated.nationality || null,
-          residence_country: updated.residence_country || null,
+          residence_country: updated.residence_country || updated.country || null,
           city: updated.city || null,
           languages_spoken: updated.languages_spoken || [],
           preferred_language: updated.preferred_language || null,
@@ -1092,6 +1087,10 @@ router.get("/data/countries", (req, res) => {
         code: c.code,
         name: c.name,
         name_fr: c.name_fr,
+        name_pt: c.name_pt,
+        name_ar: c.name_ar,
+        name_es: c.name_es,
+        name_sw: c.name_sw,
       })),
     });
   } catch (error) {
@@ -1114,10 +1113,7 @@ router.get("/data/cities/:countryCode", (req, res) => {
 
     res.json({
       countryCode: countryCode.toUpperCase(),
-      cities: cities.map(c => ({
-        name: c.name,
-        name_fr: c.name_fr,
-      })),
+      cities: cities.map(c => ({ name: c.name })),
     });
   } catch (error) {
     console.error("Get cities error:", error);
@@ -1135,6 +1131,10 @@ router.get("/data/languages", (req, res) => {
         code: l.code,
         name: l.name,
         name_fr: l.name_fr,
+        name_pt: l.name_pt,
+        name_ar: l.name_ar,
+        name_es: l.name_es,
+        name_sw: l.name_sw,
       })),
     });
   } catch (error) {
