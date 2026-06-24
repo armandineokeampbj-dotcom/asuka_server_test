@@ -1,6 +1,6 @@
 /**
  * Script de création du Super Admin (niveau le plus haut)
- * Usage : npm run create-super-admin -- --email=deldetch@gmail.com --password=superadmin1234
+ * Usage : npm run create-super-admin -- --email=elvis.adj01@gmail.com --password=superadmin1234
  *
  * Le compte est créé sans nom (firstName/lastName vides) et sans vérification
  * d'email initiale. Un lien de vérification est envoyé par email. Le super

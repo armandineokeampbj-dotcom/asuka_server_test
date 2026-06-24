@@ -135,8 +135,19 @@ router.post('/change-password', authenticate, async (req: AuthRequest, res: Resp
       } as any
     );
 
+    // Génère un nouveau JWT sans le flag mustChangePassword (conserve adminRole + mustCompleteProfile si encore actif)
+    const cpAdminPayload: Record<string, any> = {};
+    if (req.user!.adminRole) {
+      cpAdminPayload.adminProfileId = req.user!.adminProfileId;
+      cpAdminPayload.adminRole = req.user!.adminRole;
+      cpAdminPayload.permissions = req.user!.permissions ?? null;
+      cpAdminPayload.parentAdminId = req.user!.parentAdminId ?? null;
+    }
+    if (userDoc.mustCompleteProfile) cpAdminPayload.mustCompleteProfile = true;
+    const newCpToken = generateJWT(user._id, cpAdminPayload);
+
     logAuthSuccess('PASSWORD_CHANGED', 'Password changed successfully', user._id, { email: user.email });
-    res.json({ success: true, message: 'Mot de passe modifié avec succès' });
+    res.json({ success: true, message: 'Mot de passe modifié avec succès', token: newCpToken });
   } catch (error) {
     console.error('change-password error:', error);
     return sendError(res, createError('INTERNAL_ERROR'));
@@ -165,7 +176,17 @@ router.patch('/complete-profile-flag', authenticate, async (req: AuthRequest, re
       );
     }
 
-    res.json({ success: true });
+    // Génère un nouveau JWT sans aucun flag first-login (le profil est complet)
+    const profAdminPayload: Record<string, any> = {};
+    if (req.user!.adminRole) {
+      profAdminPayload.adminProfileId = req.user!.adminProfileId;
+      profAdminPayload.adminRole = req.user!.adminRole;
+      profAdminPayload.permissions = req.user!.permissions ?? null;
+      profAdminPayload.parentAdminId = req.user!.parentAdminId ?? null;
+    }
+    const newProfToken = generateJWT(req.user!.id, profAdminPayload);
+
+    res.json({ success: true, token: newProfToken });
   } catch (error) {
     console.error('complete-profile-flag error:', error);
     return sendError(res, createError('INTERNAL_ERROR'));
@@ -435,7 +456,8 @@ router.get(
       }
 
       if (adminUser.isEmailVerified) {
-        // Déjà vérifié — générer quand même un JWT pour laisser l'admin se connecter
+        // Email déjà vérifié (2e clic sur le lien, ou retour après interruption)
+        // On génère un JWT COMPLET avec les flags first-login si encore en attente
         const adminProfile = await (collections.adminProfiles as any).findOne({ userId: adminUser._id }).lean() as any;
         const adminPayload: Record<string, any> = adminProfile ? {
           adminProfileId: adminProfile._id,
@@ -443,8 +465,30 @@ router.get(
           permissions: adminProfile.permissions ?? null,
           parentAdminId: adminProfile.parentAdminId ?? null,
         } : {};
-        const jwtToken = generateJWT(adminUser._id, adminPayload);
-        return res.json({ success: true, message: 'Compte déjà activé', token: jwtToken, user: { id: adminUser._id, email: adminUser.email, firstName: adminUser.firstName, lastName: adminUser.lastName, language: adminUser.language, isVerified: true, isEmailVerified: true, role: adminUser.role, onboarded: false }, isAdmin: true });
+        // Inclure les flags first-login s'ils sont encore actifs en base
+        const alreadyFlagPayload: Record<string, any> = {};
+        if (adminDoc.mustChangePassword) alreadyFlagPayload.mustChangePassword = true;
+        if (adminDoc.mustCompleteProfile) alreadyFlagPayload.mustCompleteProfile = true;
+        const jwtToken = generateJWT(adminUser._id, { ...adminPayload, ...alreadyFlagPayload });
+        return res.json({
+          success: true,
+          message: 'Compte activé',
+          token: jwtToken,
+          user: {
+            id: adminUser._id,
+            email: adminUser.email,
+            firstName: adminUser.firstName,
+            lastName: adminUser.lastName,
+            language: adminUser.language,
+            isVerified: true,
+            isEmailVerified: true,
+            role: adminUser.role,
+            onboarded: false,
+            mustChangePassword: adminDoc.mustChangePassword ?? false,
+            mustCompleteProfile: adminDoc.mustCompleteProfile ?? false,
+          },
+          isAdmin: true,
+        });
       }
 
       const now = new Date();

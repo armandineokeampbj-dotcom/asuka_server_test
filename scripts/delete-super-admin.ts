@@ -1,6 +1,6 @@
 /**
  * Script de suppression d'un Super Admin A
- * Usage : npm run delete-super-admin -- --email=admin@asuka.com --confirm=true
+ *npm run delete-super-admin -- --email=cflworld589@gmail.com --confirm=true
  */
 import 'dotenv/config';
 import { connectDB, getCollections } from '../src/db';
