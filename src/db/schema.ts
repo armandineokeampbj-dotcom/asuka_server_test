@@ -132,6 +132,7 @@ export const userSchema = new mongoose.Schema<UserDoc>({
   // First-login flags (admin accounts created via script)
   mustChangePassword: { type: Boolean, default: false },
   mustCompleteProfile: { type: Boolean, default: false },
+  mustAcceptTerms: { type: Boolean, default: false },
   hasUserProfile: { type: Boolean, default: false },
 
   // Link-based email verification (used for admin account creation)

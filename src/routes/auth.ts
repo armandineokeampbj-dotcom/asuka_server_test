@@ -144,6 +144,7 @@ router.post('/change-password', authenticate, async (req: AuthRequest, res: Resp
       cpAdminPayload.parentAdminId = req.user!.parentAdminId ?? null;
     }
     if (userDoc.mustCompleteProfile) cpAdminPayload.mustCompleteProfile = true;
+    if (userDoc.mustAcceptTerms) cpAdminPayload.mustAcceptTerms = true;
     const newCpToken = generateJWT(user._id, cpAdminPayload);
 
     logAuthSuccess('PASSWORD_CHANGED', 'Password changed successfully', user._id, { email: user.email });
@@ -176,7 +177,7 @@ router.patch('/complete-profile-flag', authenticate, async (req: AuthRequest, re
       );
     }
 
-    // Génère un nouveau JWT sans aucun flag first-login (le profil est complet)
+    // Génère un nouveau JWT — conserve mustAcceptTerms si encore en attente en DB
     const profAdminPayload: Record<string, any> = {};
     if (req.user!.adminRole) {
       profAdminPayload.adminProfileId = req.user!.adminProfileId;
@@ -184,11 +185,43 @@ router.patch('/complete-profile-flag', authenticate, async (req: AuthRequest, re
       profAdminPayload.permissions = req.user!.permissions ?? null;
       profAdminPayload.parentAdminId = req.user!.parentAdminId ?? null;
     }
+    const userForTermsCheck = await collections.users.findOne({ _id: req.user!.id });
+    if ((userForTermsCheck as any)?.mustAcceptTerms) profAdminPayload.mustAcceptTerms = true;
     const newProfToken = generateJWT(req.user!.id, profAdminPayload);
 
     res.json({ success: true, token: newProfToken });
   } catch (error) {
     console.error('complete-profile-flag error:', error);
+    return sendError(res, createError('INTERNAL_ERROR'));
+  }
+});
+
+// ============================================================================
+// POST /api/auth/accept-terms — acceptation de la politique de confidentialité (première connexion)
+// ============================================================================
+router.post('/accept-terms', authenticate, async (req: AuthRequest, res: Response) => {
+  try {
+    const collections = await getCollections();
+
+    await collections.users.updateOne(
+      { _id: req.user!.id },
+      { $set: { mustAcceptTerms: false, updatedAt: new Date() } } as any
+    );
+
+    // JWT propre sans aucun flag first-login
+    const termsPayload: Record<string, any> = {};
+    if (req.user!.adminRole) {
+      termsPayload.adminProfileId = req.user!.adminProfileId;
+      termsPayload.adminRole = req.user!.adminRole;
+      termsPayload.permissions = req.user!.permissions ?? null;
+      termsPayload.parentAdminId = req.user!.parentAdminId ?? null;
+    }
+    const newToken = generateJWT(req.user!.id, termsPayload);
+
+    logAuthSuccess('TERMS_ACCEPTED', 'Admin accepted privacy policy', req.user!.id, {});
+    res.json({ success: true, token: newToken });
+  } catch (error) {
+    console.error('accept-terms error:', error);
     return sendError(res, createError('INTERNAL_ERROR'));
   }
 });
@@ -456,38 +489,14 @@ router.get(
       }
 
       if (adminUser.isEmailVerified) {
-        // Email déjà vérifié (2e clic sur le lien, ou retour après interruption)
-        // On génère un JWT COMPLET avec les flags first-login si encore en attente
-        const adminProfile = await (collections.adminProfiles as any).findOne({ userId: adminUser._id }).lean() as any;
-        const adminPayload: Record<string, any> = adminProfile ? {
-          adminProfileId: adminProfile._id,
-          adminRole: adminProfile.role,
-          permissions: adminProfile.permissions ?? null,
-          parentAdminId: adminProfile.parentAdminId ?? null,
-        } : {};
-        // Inclure les flags first-login s'ils sont encore actifs en base
-        const alreadyFlagPayload: Record<string, any> = {};
-        if (adminDoc.mustChangePassword) alreadyFlagPayload.mustChangePassword = true;
-        if (adminDoc.mustCompleteProfile) alreadyFlagPayload.mustCompleteProfile = true;
-        const jwtToken = generateJWT(adminUser._id, { ...adminPayload, ...alreadyFlagPayload });
+        // Email déjà vérifié — redirige simplement vers la page de connexion
+        // Les flags first-login seront lus depuis la DB lors de la connexion
+        logAuthSuccess('ADMIN_EMAIL_ALREADY_VERIFIED', 'Admin email already verified, redirecting to login', adminUser._id, { email: adminUser.email });
         return res.json({
           success: true,
-          message: 'Compte activé',
-          token: jwtToken,
-          user: {
-            id: adminUser._id,
-            email: adminUser.email,
-            firstName: adminUser.firstName,
-            lastName: adminUser.lastName,
-            language: adminUser.language,
-            isVerified: true,
-            isEmailVerified: true,
-            role: adminUser.role,
-            onboarded: false,
-            mustChangePassword: adminDoc.mustChangePassword ?? false,
-            mustCompleteProfile: adminDoc.mustCompleteProfile ?? false,
-          },
-          isAdmin: true,
+          message: 'Votre email est déjà vérifié. Connectez-vous pour accéder à votre espace.',
+          alreadyVerified: true,
+          email: adminUser.email,
         });
       }
 
@@ -506,48 +515,27 @@ router.get(
         } as any
       );
 
-      // Activer l'adminProfile
-      if (adminUser.adminProfile) {
-        await (collections.adminProfiles as any).updateOne(
-          { _id: adminUser.adminProfile },
-          { $set: { status: 'active', updatedAt: now } }
-        );
+      // Activer l'adminProfile — non-critique : loggé mais ne bloque pas la réponse
+      try {
+        if (adminUser.adminProfile) {
+          await (collections.adminProfiles as any).updateOne(
+            { _id: adminUser.adminProfile },
+            { $set: { status: 'active', updatedAt: now } }
+          );
+        }
+      } catch (profileActivationErr) {
+        console.error('[validate-email-link] Admin profile activation failed (non-critical):', profileActivationErr);
       }
 
-      // Construire le payload JWT avec les infos admin
-      const adminProfile = await (collections.adminProfiles as any).findOne({ userId: adminUser._id }).lean() as any;
-      const adminPayload: Record<string, any> = adminProfile ? {
-        adminProfileId: adminProfile._id,
-        adminRole: adminProfile.role,
-        permissions: adminProfile.permissions ?? null,
-        parentAdminId: adminProfile.parentAdminId ?? null,
-      } : {};
-
-      const flagPayload: Record<string, any> = {};
-      if (adminDoc.mustChangePassword) flagPayload.mustChangePassword = true;
-      if (adminDoc.mustCompleteProfile) flagPayload.mustCompleteProfile = true;
-
-      const adminJwt = generateJWT(adminUser._id, { ...adminPayload, ...flagPayload });
       logAuthSuccess('ADMIN_EMAIL_VERIFIED', 'Admin account verified via link', adminUser._id, { email: adminUser.email });
 
+      // Pas de JWT ici — l'admin sera redirigé vers /login-admin pour s'authentifier
+      // Les flags first-login seront lus depuis la DB lors de la connexion
       return res.json({
         success: true,
-        message: 'Compte administrateur activé avec succès',
-        token: adminJwt,
-        user: {
-          id: adminUser._id,
-          email: adminUser.email,
-          firstName: adminUser.firstName,
-          lastName: adminUser.lastName,
-          language: adminUser.language,
-          isVerified: true,
-          isEmailVerified: true,
-          role: adminUser.role,
-          onboarded: false,
-          mustChangePassword: adminDoc.mustChangePassword ?? false,
-          mustCompleteProfile: adminDoc.mustCompleteProfile ?? false,
-        },
-        isAdmin: true,
+        message: 'Compte administrateur activé. Connectez-vous pour configurer votre accès.',
+        email: adminUser.email,
+        role: adminUser.role,
       });
     } catch (error) {
       logAuthError('EMAIL_VALIDATION_FAILED', 'Unexpected error during email validation', undefined, {
@@ -865,6 +853,7 @@ router.post(
       const flagPayload: Record<string, any> = {};
       if (userDoc.mustChangePassword) flagPayload.mustChangePassword = true;
       if (userDoc.mustCompleteProfile) flagPayload.mustCompleteProfile = true;
+      if (userDoc.mustAcceptTerms) flagPayload.mustAcceptTerms = true;
 
       const token = generateJWT(user._id, { ...adminPayload, ...flagPayload });
       await collections.users.updateOne(
@@ -895,6 +884,7 @@ router.post(
           onboarded: user.onboarded || false,
           mustChangePassword: userDoc.mustChangePassword ?? false,
           mustCompleteProfile: userDoc.mustCompleteProfile ?? false,
+          mustAcceptTerms: userDoc.mustAcceptTerms ?? false,
           hasUserProfile: userDoc.hasUserProfile ?? (user.role === 'user'),
         },
       });
@@ -968,6 +958,7 @@ router.get('/me', authenticate, async (req: AuthRequest, res: Response) => {
         onboarded: user.onboarded || false,
         mustChangePassword: meDoc.mustChangePassword ?? false,
         mustCompleteProfile: meDoc.mustCompleteProfile ?? false,
+        mustAcceptTerms: meDoc.mustAcceptTerms ?? false,
         hasUserProfile: meDoc.hasUserProfile ?? (user.role === 'user'),
       },
     });

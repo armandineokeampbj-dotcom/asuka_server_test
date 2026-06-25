@@ -109,6 +109,7 @@
   // First-login flags (admin accounts created via script or admin-team route)
   mustChangePassword?: boolean;
   mustCompleteProfile?: boolean;
+  mustAcceptTerms?: boolean;
   hasUserProfile?: boolean;
   verificationToken?: string | null;
   verificationTokenExpiry?: Date | null;

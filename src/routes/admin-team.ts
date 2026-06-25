@@ -55,7 +55,7 @@ router.get('/admins-b', authenticate, requireSuperAdmin, async (req: AuthRequest
 
 // POST /api/admin/team/admins-b
 router.post('/admins-b', authenticate, requireSuperAdmin, [
-  body('email').isEmail().normalizeEmail(),
+  body('email').isEmail().customSanitizer((v: string) => v.toLowerCase().trim()),
   body('password').isString().isLength({ min: 12 }),
 ], async (req: AuthRequest, res: Response) => {
   const errors = validationResult(req);
@@ -88,7 +88,7 @@ router.post('/admins-b', authenticate, requireSuperAdmin, [
       adminProfile: adminProfileId,
       firstName: '', lastName: '', full_name: '', location: '', country: '', language: 'fr',
       isVerified: false, isEmailVerified: false, onboarded: false,
-      mustChangePassword: true, mustCompleteProfile: true, hasUserProfile: false,
+      mustChangePassword: true, mustCompleteProfile: true, mustAcceptTerms: true, hasUserProfile: false,
       verificationToken,
       verificationTokenExpiry: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       xp: 0, level: 1, streak_days: 0, balance: 0, pendingBalance: 0,
@@ -128,7 +128,7 @@ router.post('/admins-b', authenticate, requireSuperAdmin, [
 router.put('/admins-b/:id', authenticate, requireSuperAdmin, [
   body('firstName').optional().isString().trim().isLength({ min: 2 }),
   body('lastName').optional().isString().trim().isLength({ min: 2 }),
-  body('email').optional().isEmail().normalizeEmail(),
+  body('email').optional().isEmail().customSanitizer((v: string) => v.toLowerCase().trim()),
 ], async (req: AuthRequest, res: Response) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
@@ -248,7 +248,7 @@ router.get('/collaborators', authenticate, requireAdminB, async (req: AuthReques
 
 // POST /api/admin/team/collaborators
 router.post('/collaborators', authenticate, requireAdminB, [
-  body('email').isEmail().normalizeEmail(),
+  body('email').isEmail().customSanitizer((v: string) => v.toLowerCase().trim()),
   body('password').isString().isLength({ min: 12 }),
   body('permissions').isIn(['editor', 'reader']),
   body('parentAdminId').optional().isString(),
@@ -295,7 +295,7 @@ router.post('/collaborators', authenticate, requireAdminB, [
       adminProfile: adminProfileId,
       firstName: '', lastName: '', full_name: '', location: '', country: '', language: 'fr',
       isVerified: false, isEmailVerified: false, onboarded: false,
-      mustChangePassword: true, mustCompleteProfile: true, hasUserProfile: false,
+      mustChangePassword: true, mustCompleteProfile: true, mustAcceptTerms: true, hasUserProfile: false,
       verificationToken,
       verificationTokenExpiry: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       xp: 0, level: 1, streak_days: 0, balance: 0, pendingBalance: 0,
@@ -335,7 +335,7 @@ router.post('/collaborators', authenticate, requireAdminB, [
 router.put('/collaborators/:id', authenticate, requireAdminB, [
   body('firstName').optional().isString().trim().isLength({ min: 2 }),
   body('lastName').optional().isString().trim().isLength({ min: 2 }),
-  body('email').optional().isEmail().normalizeEmail(),
+  body('email').optional().isEmail().customSanitizer((v: string) => v.toLowerCase().trim()),
   body('permissions').optional().isIn(['editor', 'reader']),
 ], async (req: AuthRequest, res: Response) => {
   const errors = validationResult(req);
